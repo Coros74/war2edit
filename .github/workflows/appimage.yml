@@ -31,7 +31,7 @@ jobs:
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo \
             libjpeg-turbo libpng xz curl wget patchelf file strace \
             desktop-file-utils xorg-server-xvfb xorg-xauth xorg-xdpyinfo \
-            dbus ttf-dejavu mesa xdotool
+            dbus ttf-dejavu mesa xdotool imagemagick tesseract tesseract-data-eng
       - name: Check out War2Edit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -186,12 +186,18 @@ jobs:
             xdotool windowraise "$dialog" windowfocus "$dialog"
             sleep 1
             xdotool getwindowgeometry "$dialog"
+            magick import -window "$dialog" picker-before.png
+            tesseract picker-before.png stdout --psm 11 2>/dev/null || true
             # The first root entry is the sole directory "maps"; the first
             # entry inside it is the nested PUD. Click both real row widgets.
             xdotool mousemove --window "$dialog" 100 67 click 1
             sleep 1
+            magick import -window "$dialog" picker-folder.png
+            tesseract picker-folder.png stdout --psm 11 2>/dev/null || true
             xdotool mousemove --window "$dialog" 100 67 click 1
             sleep 1
+            magick import -window "$dialog" picker-file.png
+            tesseract picker-file.png stdout --psm 11 2>/dev/null || true
             width=$(xdotool getwindowgeometry --shell "$dialog" | grep "^WIDTH=" | cut -d= -f2)
             height=$(xdotool getwindowgeometry --shell "$dialog" | grep "^HEIGHT=" | cut -d= -f2)
             xdotool mousemove --window "$dialog" $((width - 47)) $((height - 28)) click 1
@@ -205,6 +211,16 @@ jobs:
             echo "Nested map was not opened by the graphical dialog" >&2
             exit 1
           '
+      - name: Upload dialog diagnostics if navigation fails
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: file-picker-diagnostics
+          path: |
+            picker-*.png
+            navigation.log
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Upload tested artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
