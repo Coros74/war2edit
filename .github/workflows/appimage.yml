@@ -127,15 +127,16 @@ jobs:
             # is alive: require the editor window to be visible.
             for i in $(seq 1 60); do
               if ! kill -0 "$pid" 2>/dev/null; then exit 1; fi
-              if xdotool search --onlyvisible --name "[Ww]ar2[Ee]dit" >/dev/null; then
+              if xdotool search --onlyvisible --name "^Untitled - [0-9]+$" >/dev/null; then
                 sleep 2
-                xdotool search --onlyvisible --name "[Ww]ar2[Ee]dit"
-                echo "Verified visible War2Edit editor window"
+                xdotool search --onlyvisible --name "^Untitled - [0-9]+$"
+                echo "Verified visible War2Edit Untitled map window"
                 exit 0
               fi
               sleep 1
             done
             echo "Editor window never appeared" >&2
+            xdotool search --onlyvisible --name "." getwindowname %@ || true
             exit 1
           '
       - name: Upload tested artifact
