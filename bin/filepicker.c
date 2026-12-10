@@ -11,7 +11,7 @@ typedef struct
 {
    Editor *ed;
    Eina_Bool save;
-   Evas_Object *box, *list, *path, *name, *status, *submit;
+   Evas_Object *window, *box, *list, *path, *name, *status, *submit;
    char *directory, *overwrite, *pending_dir;
    Ecore_Job *job;
 } Picker;
@@ -212,7 +212,7 @@ static void
 _cancel(void *data, Evas_Object *obj EINA_UNUSED, void *event EINA_UNUSED)
 {
    Picker *p = data;
-   editor_inwin_dismiss(p->ed);
+   evas_object_del(p->window);
 }
 
 static void
@@ -249,7 +249,7 @@ _submit(void *data, Evas_Object *obj EINA_UNUSED, void *event EINA_UNUSED)
           }
      }
    /* Own the path independently of the picker, then destroy the modal. */
-   editor_inwin_dismiss(ed);
+   evas_object_del(p->window);
    if (save) editor_save(ed, file);
    else if (!editor_new(file, ed->debug))
      editor_error(ed, "Could not open the selected PUD file.");
@@ -313,11 +313,18 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    char *directory;
    if (!p) return NULL;
    p->ed = ed; p->save = save;
-   p->box = elm_box_add(ed->win);
+   p->window = elm_win_add(ed->win, "war2edit-file-dialog", ELM_WIN_DIALOG_BASIC);
+   if (!p->window) { free(p); return NULL; }
+   elm_win_title_set(p->window, save ? "Save map" : "Open map");
+   elm_win_autodel_set(p->window, EINA_TRUE);
+   elm_win_modal_set(p->window, EINA_TRUE);
+   p->box = elm_box_add(p->window);
+   elm_win_resize_object_add(p->window, p->box);
    evas_object_data_set(p->box, PICKER_KEY, p);
    evas_object_event_callback_add(p->box, EVAS_CALLBACK_DEL, _picker_free, p);
    evas_object_size_hint_weight_set(p->box, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(p->box, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   evas_object_size_hint_min_set(p->box, 600, 360);
    row = _row(p->box);
    _button(row, "Home", _home, p);
    _button(row, "Up", _up, p);
@@ -327,6 +334,7 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    elm_list_mode_set(p->list, ELM_LIST_SCROLL);
    evas_object_size_hint_weight_set(p->list, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(p->list, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   evas_object_size_hint_min_set(p->list, 300, 160);
    elm_box_pack_end(p->box, p->list);
    evas_object_show(p->list);
    p->status = elm_label_add(p->box);
@@ -341,10 +349,20 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    free(directory);
    if (!p->directory) _browse(p, "/");
    ed->fs = p->box;
-   editor_inwin_add(ed);
-   editor_inwin_set(ed, p->box, "default", NULL, NULL, NULL, NULL);
    evas_object_show(p->box);
+   evas_object_resize(p->window, 740, 520);
+   evas_object_show(p->window);
    return p->box;
+}
+
+void
+editor_file_selector_close(Editor *ed)
+{
+   if (ed->fs)
+     {
+        Picker *p = evas_object_data_get(ed->fs, PICKER_KEY);
+        if (p) evas_object_del(p->window);
+     }
 }
 
 #ifdef WAR2EDIT_BUILD_TESTS
@@ -380,18 +398,21 @@ filepicker_test_select(Evas_Object *box, const char *name)
              _test_pump();
              object = elm_list_item_object_get(item);
              evas_object_geometry_get(p->list, NULL, NULL, &lw, &lh);
+             fprintf(stderr, "Picker list %dx%d, item=%p\n", lw, lh, (void *)object);
              if (!object || !target || lw < 80 || lh < 60)
                { free(target); return EINA_FALSE; }
              evas_object_geometry_get(object, &x, &y, &w, &h);
+             fprintf(stderr, "Picker item %dx%d at %d,%d, visible=%d\n", w, h, x, y, evas_object_visible_get(object));
              if (!evas_object_visible_get(object) || w <= 0 || h <= 0)
                { free(target); return EINA_FALSE; }
              fprintf(stderr, "Visible file picker row: %s (%dx%d)\n", name, w, h);
              /* Feed a real mouse click to the row on the editor canvas. */
              Evas *canvas = evas_object_evas_get(object);
-             evas_event_feed_mouse_in(canvas, 0, NULL);
-             evas_event_feed_mouse_move(canvas, x + w / 2, y + h / 2, 0, NULL);
-             evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
-             evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
+             unsigned int timestamp = (unsigned int)(ecore_time_get() * 1000);
+             evas_event_feed_mouse_in(canvas, timestamp, NULL);
+             evas_event_feed_mouse_move(canvas, x + w / 2, y + h / 2, timestamp, NULL);
+             evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, timestamp + 1, NULL);
+             evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, timestamp + 2, NULL);
              _test_pump();
              char *selected = directory ? strdup(p->directory) : _entry_get(p->name);
              Eina_Bool ok = selected && !strcmp(selected, target);

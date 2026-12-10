@@ -373,6 +373,7 @@ editor_free(Editor *ed)
 {
    EINA_SAFETY_ON_NULL_RETURN(ed);
 
+   editor_file_selector_close(ed);
    _editors = eina_list_remove(_editors, ed);
    cell_matrix_free(ed->cells);
    pud_close(ed->pud);

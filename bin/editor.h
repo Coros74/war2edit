@@ -271,6 +271,7 @@ editor_player_switch_race(Editor     *ed,
 Evas_Object *
 editor_file_selector_add(Editor    *ed,
                          Eina_Bool  save);
+void editor_file_selector_close(Editor *ed);
 
 #ifdef WAR2EDIT_BUILD_TESTS
 Eina_Bool filepicker_test_select(Evas_Object *box, const char *name);
