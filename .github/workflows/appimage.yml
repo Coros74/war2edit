@@ -31,7 +31,7 @@ jobs:
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo \
             libjpeg-turbo libpng xz curl wget patchelf file strace \
             desktop-file-utils xorg-server-xvfb xorg-xauth xorg-xdpyinfo \
-            dbus ttf-dejavu mesa xdotool libxtst
+            dbus ttf-dejavu mesa xdotool
       - name: Check out War2Edit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -117,6 +117,9 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
           dbus-run-session -- xvfb-run -a timeout 90 "$APPDIR/AppRun" war2edit-regression
+          mkdir -p "$PWD/ci-maps/maps"
+          cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/start.pud"
+          cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/maps/nested.pud"
           unset WAR2EDIT_REGRESSION_DIR XDG_RUNTIME_DIR
           # Do not ship the test-only executable in the production artifact.
           rm -f "$APPDIR/bin/war2edit-regression" "$APPDIR/shared/bin/war2edit-regression"
@@ -152,6 +155,54 @@ jobs:
             done
             echo "Editor window never appeared" >&2
             xdotool search --onlyvisible --name "." getwindowname %@ || true
+            exit 1
+          '
+      - name: Click through the packaged Open dialog
+        shell: bash
+        run: |
+          set -euo pipefail
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export APPIMAGE_TARGET_DIR="$PWD/_navigation-app"
+          export ELM_ENGINE=software_x11
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- xvfb-run -a bash -euc '
+            "$PWD/dist/War2Edit-x86_64.AppImage" "$PWD/ci-maps/start.pud" >navigation.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true; cat navigation.log" EXIT
+            for i in $(seq 1 40); do
+              main=$(xdotool search --onlyvisible --name "start[.]pud$" | head -n1 || true)
+              [ -z "$main" ] || break
+              sleep 1
+            done
+            test -n "$main"
+            xdotool windowfocus "$main" key ctrl+o
+            for i in $(seq 1 15); do
+              dialog=$(xdotool search --onlyvisible --name "^Open map$" | head -n1 || true)
+              [ -z "$dialog" ] || break
+              sleep 1
+            done
+            test -n "$dialog"
+            xdotool windowraise "$dialog" windowfocus "$dialog"
+            sleep 1
+            xdotool getwindowgeometry "$dialog"
+            # The first root entry is the sole directory "maps"; the first
+            # entry inside it is the nested PUD. Click both real row widgets.
+            xdotool mousemove --window "$dialog" 100 67 click 1
+            sleep 1
+            xdotool mousemove --window "$dialog" 100 67 click 1
+            sleep 1
+            width=$(xdotool getwindowgeometry --shell "$dialog" | grep "^WIDTH=" | cut -d= -f2)
+            height=$(xdotool getwindowgeometry --shell "$dialog" | grep "^HEIGHT=" | cut -d= -f2)
+            xdotool mousemove --window "$dialog" $((width - 47)) $((height - 28)) click 1
+            for i in $(seq 1 10); do
+              if xdotool search --onlyvisible --name "nested[.]pud$" >/dev/null; then
+                echo "PASS: packaged AppImage mouse navigation opened nested map"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Nested map was not opened by the graphical dialog" >&2
             exit 1
           '
       - name: Upload tested artifact

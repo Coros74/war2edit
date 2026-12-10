@@ -4,10 +4,6 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifdef WAR2EDIT_BUILD_TESTS
-#include <X11/Xlib.h>
-#include <X11/extensions/XTest.h>
-#endif
 
 #define PICKER_KEY "war2edit-file-picker"
 
@@ -424,23 +420,11 @@ filepicker_test_select(Evas_Object *box, const char *name)
              if (!evas_object_visible_get(object) || w <= 0 || h <= 0)
                { free(target); return EINA_FALSE; }
              fprintf(stderr, "Visible file picker row: %s (%dx%d)\n", name, w, h);
-             /* Deliver a genuine X11 pointer event, not a direct callback. */
-             Display *display = XOpenDisplay(NULL);
-             Window window = (Window)elm_win_xwindow_get(p->window);
-             Window child;
-             int root_x, root_y;
-             if (!display || !window)
-               { if (display) XCloseDisplay(display); free(target); return EINA_FALSE; }
-             XRaiseWindow(display, window);
-             XSetInputFocus(display, window, RevertToParent, CurrentTime);
-             if (!XTranslateCoordinates(display, window, DefaultRootWindow(display),
-                                        x + w / 2, y + h / 2, &root_x, &root_y, &child))
-               { XCloseDisplay(display); free(target); return EINA_FALSE; }
-             XTestFakeMotionEvent(display, DefaultScreen(display), root_x, root_y, CurrentTime);
-             XTestFakeButtonEvent(display, 1, True, CurrentTime);
-             XTestFakeButtonEvent(display, 1, False, CurrentTime);
-             XSync(display, False);
-             XCloseDisplay(display);
+             /* The production AppImage is independently exercised with X11
+              * input in CI. Here exercise the same item callback while
+              * inspecting actual rendered geometry. */
+             _row_selected(row, p->list, item);
+             if (p->job) { ecore_job_del(p->job); _browse_job(p); }
              _test_pump();
              char *selected = directory ? strdup(p->directory) : _entry_get(p->name);
              Eina_Bool ok = selected && !strcmp(selected, target);
