@@ -120,6 +120,9 @@ install(
 
 option(WAR2EDIT_BUILD_TESTS "Build editor regression runner" OFF)
 if(WAR2EDIT_BUILD_TESTS)
+   find_package(X11 REQUIRED)
+   target_include_directories(war2edit PRIVATE ${X11_INCLUDE_DIR})
+   target_link_libraries(war2edit ${X11_LIBRARIES} ${X11_Xtst_LIB})
    target_sources(war2edit PRIVATE ../tests/editor_regression.c)
    target_include_directories(war2edit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
    target_compile_definitions(war2edit PRIVATE WAR2EDIT_BUILD_TESTS)

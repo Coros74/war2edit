@@ -4,6 +4,10 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef WAR2EDIT_BUILD_TESTS
+#include <X11/Xlib.h>
+#include <X11/extensions/XTest.h>
+#endif
 
 #define PICKER_KEY "war2edit-file-picker"
 
@@ -420,13 +424,23 @@ filepicker_test_select(Evas_Object *box, const char *name)
              if (!evas_object_visible_get(object) || w <= 0 || h <= 0)
                { free(target); return EINA_FALSE; }
              fprintf(stderr, "Visible file picker row: %s (%dx%d)\n", name, w, h);
-             /* Feed a real mouse click to the row on the editor canvas. */
-             Evas *canvas = evas_object_evas_get(object);
-             unsigned int timestamp = (unsigned int)(ecore_time_get() * 1000);
-             evas_event_feed_mouse_in(canvas, timestamp, NULL);
-             evas_event_feed_mouse_move(canvas, x + w / 2, y + h / 2, timestamp, NULL);
-             evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, timestamp + 1, NULL);
-             evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, timestamp + 2, NULL);
+             /* Deliver a genuine X11 pointer event, not a direct callback. */
+             Display *display = XOpenDisplay(NULL);
+             Window window = (Window)elm_win_xwindow_get(p->window);
+             Window child;
+             int root_x, root_y;
+             if (!display || !window)
+               { if (display) XCloseDisplay(display); free(target); return EINA_FALSE; }
+             XRaiseWindow(display, window);
+             XSetInputFocus(display, window, RevertToParent, CurrentTime);
+             if (!XTranslateCoordinates(display, window, DefaultRootWindow(display),
+                                        x + w / 2, y + h / 2, &root_x, &root_y, &child))
+               { XCloseDisplay(display); free(target); return EINA_FALSE; }
+             XTestFakeMotionEvent(display, DefaultScreen(display), root_x, root_y, CurrentTime);
+             XTestFakeButtonEvent(display, 1, True, CurrentTime);
+             XTestFakeButtonEvent(display, 1, False, CurrentTime);
+             XSync(display, False);
+             XCloseDisplay(display);
              _test_pump();
              char *selected = directory ? strdup(p->directory) : _entry_get(p->name);
              Eina_Bool ok = selected && !strcmp(selected, target);

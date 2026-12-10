@@ -31,7 +31,7 @@ jobs:
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo \
             libjpeg-turbo libpng xz curl wget patchelf file strace \
             desktop-file-utils xorg-server-xvfb xorg-xauth xorg-xdpyinfo \
-            dbus ttf-dejavu mesa xdotool
+            dbus ttf-dejavu mesa xdotool libxtst
       - name: Check out War2Edit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
