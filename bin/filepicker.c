@@ -3,6 +3,7 @@
 #include "war2edit.h"
 #include <dirent.h>
 #include <sys/stat.h>
+#include <strings.h>
 #include <unistd.h>
 
 #define PICKER_KEY "war2edit-file-picker"
@@ -234,6 +235,18 @@ _submit(void *data, Evas_Object *obj EINA_UNUSED, void *event EINA_UNUSED)
      { _status(p, "File does not exist or is not a regular file."); free(file); return; }
    if (save)
      {
+        /* Normalize the actual destination before checking for overwrite.
+         * Open deliberately still accepts legacy extensionless files. */
+        size_t len = strlen(file);
+        if (len < 4 || strcasecmp(file + len - 4, ".pud"))
+          {
+             char *extended = realloc(file, len + sizeof(".pud"));
+             if (!extended)
+               { free(file); _status(p, "Unable to allocate file path."); return; }
+             file = extended;
+             memcpy(file + len, ".pud", sizeof(".pud"));
+             exists = !stat(file, &st);
+          }
         if (exists && !S_ISREG(st.st_mode)) { _status(p, "Choose a regular file."); free(file); return; }
         parent = ecore_file_dir_get(file);
         if (!parent || !ecore_file_is_dir(parent))

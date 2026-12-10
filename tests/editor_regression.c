@@ -172,6 +172,46 @@ editor_regression_run(const char *dir)
    REQUIRE(saved && saved->units_count == expected + 1);
    pud_close(saved);
    fprintf(stderr, "PASS: Save As navigates to clicked folder and writes valid PUD\n");
+
+   /* Normalize new names, retain an existing suffix, and confirm overwrite
+    * against the actual suffixed destination rather than the typed name. */
+   char automatic[PATH_MAX], unsuffixed[PATH_MAX], uppercase[PATH_MAX], other[PATH_MAX];
+   snprintf(automatic, sizeof(automatic), "%s/maps/automatic.pud", dir);
+   snprintf(unsuffixed, sizeof(unsuffixed), "%s/maps/automatic", dir);
+   snprintf(uppercase, sizeof(uppercase), "%s/maps/UPPER.PUD", dir);
+   snprintf(other, sizeof(other), "%s/maps/other.map.pud", dir);
+   fs = editor_file_selector_add(reopened, EINA_TRUE);
+   REQUIRE(fs);
+   filepicker_test_submit(fs, "automatic");
+   REQUIRE(ecore_file_exists(automatic) && !ecore_file_exists(unsuffixed));
+   REQUIRE(reopened->filename && !strcmp(reopened->filename, automatic));
+   saved = pud_open(automatic, PUD_OPEN_MODE_R);
+   REQUIRE(saved && saved->units_count == expected + 1);
+   pud_close(saved);
+
+   fs = editor_file_selector_add(reopened, EINA_TRUE);
+   REQUIRE(fs);
+   filepicker_test_submit(fs, "automatic");
+   REQUIRE(reopened->fs == fs); /* first click must request overwrite */
+   filepicker_test_submit(fs, NULL);
+   REQUIRE(!reopened->fs);
+   fs = editor_file_selector_add(reopened, EINA_TRUE);
+   REQUIRE(fs);
+   filepicker_test_submit(fs, "UPPER.PUD");
+   REQUIRE(ecore_file_exists(uppercase));
+   REQUIRE(reopened->filename && !strcmp(reopened->filename, uppercase));
+   fs = editor_file_selector_add(reopened, EINA_TRUE);
+   REQUIRE(fs);
+   filepicker_test_submit(fs, "other.map");
+   REQUIRE(ecore_file_exists(other));
+   REQUIRE(reopened->filename && !strcmp(reopened->filename, other));
+   REQUIRE(ecore_file_cp(automatic, unsuffixed));
+   fs = editor_file_selector_add(reopened, EINA_FALSE);
+   REQUIRE(fs && filepicker_test_has_row(fs, "automatic"));
+   unsigned int old_count = editors_count();
+   filepicker_test_submit(fs, "automatic");
+   REQUIRE(editors_count() == old_count + 1);
+   fprintf(stderr, "PASS: automatic PUD extension, overwrite confirmation, and legacy Open\n");
    fs = editor_file_selector_add(reopened, EINA_FALSE);
    REQUIRE(fs && filepicker_test_has_row(fs, "saved.pud"));
    count = editors_count();
