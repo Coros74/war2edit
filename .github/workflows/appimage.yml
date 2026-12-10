@@ -31,7 +31,7 @@ jobs:
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo \
             libjpeg-turbo libpng xz curl wget patchelf file strace \
             desktop-file-utils xorg-server-xvfb xorg-xauth xorg-xdpyinfo \
-            dbus ttf-dejavu mesa
+            dbus ttf-dejavu mesa xdotool
       - name: Check out War2Edit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -74,6 +74,7 @@ jobs:
           export OUTNAME=War2Edit-x86_64.AppImage
           export MAIN_BIN=war2edit
           export ELM_ENGINE=software_x11
+          export STRACE_BINARY=war2edit
           # EFL loads modules, image loaders, and themes dynamically.
           extras=(/usr/share/war2edit /usr/lib/war2edit)
           for component in ecore ecore_evas ecore_imf edje efreet eina elementary emotion evas ethumb eo efl; do
@@ -81,7 +82,7 @@ jobs:
               if [[ -d "$dir" ]]; then extras+=("$dir"); fi
             done
           done
-          ./quick-sharun /usr/bin/war2edit /usr/lib/libpud.so /usr/lib/libwar2.so "${extras[@]}"
+          ./quick-sharun /usr/bin/war2edit /usr/bin/efreetd /usr/lib/libpud.so /usr/lib/libwar2.so "${extras[@]}"
           # Eina's prefix discovery must point to the bundled files, not /usr.
           cat > "$APPDIR/bin/war2edit-paths.hook" <<'EOF'
           export WAR2EDIT_PREFIX="$APPDIR"
@@ -95,8 +96,12 @@ jobs:
           export EVAS_PREFIX="$APPDIR"
           export EDJE_PREFIX="$APPDIR"
           export EFREET_PREFIX="$APPDIR"
+          export EFREET_BIN_DIR="$APPDIR/bin"
           export EFL_PREFIX="$APPDIR"
-          export ELM_ENGINE="${ELM_ENGINE:-software_x11}"
+          if [ -z "${ELM_ENGINE:-}" ]; then
+            if [ -n "${DISPLAY:-}" ]; then export ELM_ENGINE=software_x11;
+            elif [ -n "${WAYLAND_DISPLAY:-}" ]; then export ELM_ENGINE=wayland_shm; fi
+          fi
           EOF
           test -f "$APPDIR/share/war2edit/themes/default.edj"
           test -f "$APPDIR/share/war2edit/sprites/units/units.eet"
@@ -108,7 +113,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./quick-sharun --test "$PWD/dist/War2Edit-x86_64.AppImage"
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export APPIMAGE_TARGET_DIR="$PWD/_test-app"
+          export ELM_ENGINE=software_x11
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- xvfb-run -a bash -euc '
+            xdpyinfo >/dev/null
+            "$PWD/dist/War2Edit-x86_64.AppImage" >editor-test.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true; cat editor-test.log" EXIT
+            # Efreet may take several seconds. Do not just check that a process
+            # is alive: require the editor window to be visible.
+            for i in $(seq 1 60); do
+              if ! kill -0 "$pid" 2>/dev/null; then exit 1; fi
+              if xdotool search --onlyvisible --name "[Ww]ar2[Ee]dit" >/dev/null; then
+                sleep 2
+                xdotool search --onlyvisible --name "[Ww]ar2[Ee]dit"
+                echo "Verified visible War2Edit editor window"
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "Editor window never appeared" >&2
+            exit 1
+          '
       - name: Upload tested artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
