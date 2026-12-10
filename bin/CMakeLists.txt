@@ -116,3 +116,10 @@ install(
    TARGETS war2edit
    RUNTIME DESTINATION bin
 )
+
+option(WAR2EDIT_BUILD_TESTS "Build editor regression runner" OFF)
+if(WAR2EDIT_BUILD_TESTS)
+   target_sources(war2edit PRIVATE ../tests/editor_regression.c)
+   target_include_directories(war2edit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+   target_compile_definitions(war2edit PRIVATE WAR2EDIT_BUILD_TESTS)
+endif()

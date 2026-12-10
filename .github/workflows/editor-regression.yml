@@ -1,0 +1,47 @@
+name: Editor regression tests
+on:
+  push:
+    branches: [fix/coastal-save, master]
+    paths:
+      - 'bin/**'
+      - 'tests/**'
+      - '.github/workflows/editor-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 10
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo libjpeg-turbo libpng xz xorg-server-xvfb xorg-xauth dbus ttf-dejavu
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build war2tools
+        run: |
+          git clone https://github.com/war2/war2tools.git /tmp/war2tools
+          git -C /tmp/war2tools checkout --detach f782a6614d240547f029728a2d4bbb306768e804
+          cmake -S /tmp/war2tools -B /tmp/war2tools/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_C_STANDARD=99 -DCMAKE_C_FLAGS=-fcommon -DBUILD_TOOLS=OFF -DBUILD_PUD_UTIL=OFF
+          cmake --build /tmp/war2tools/build --parallel
+          cmake --install /tmp/war2tools/build
+      - name: Build regression runner
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_C_FLAGS=-fcommon -DWAR2EDIT_BUILD_TESTS=ON
+          cmake --build build --parallel
+          cmake --install build
+          ldconfig
+      - name: Load, save and reopen coastal map
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WAR2EDIT_REGRESSION_DIR="$(mktemp -d)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          export ELM_ENGINE=software_x11
+          dbus-run-session -- xvfb-run -a timeout 90 /usr/bin/war2edit

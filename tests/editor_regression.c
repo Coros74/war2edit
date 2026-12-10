@@ -1,0 +1,104 @@
+/* Regression tests for coastal units and file-selector initialization.
+ * Compiled only when WAR2EDIT_BUILD_TESTS is enabled. */
+#include "war2edit.h"
+
+#define REQUIRE(condition) do { \
+   if (!(condition)) { fprintf(stderr, "FAIL: %s (line %d)\n", #condition, __LINE__); return EXIT_FAILURE; } \
+} while (0)
+
+static const Pud_Unit coast_units[] = {
+   PUD_UNIT_HUMAN_SHIPYARD, PUD_UNIT_ORC_SHIPYARD,
+   PUD_UNIT_HUMAN_FOUNDRY, PUD_UNIT_ORC_FOUNDRY,
+   PUD_UNIT_HUMAN_REFINERY, PUD_UNIT_ORC_REFINERY
+};
+
+static Eina_Bool
+has_unit(const Pud *pud, unsigned int x, unsigned int y, Pud_Unit type, Pud_Player player)
+{
+   unsigned int i;
+   for (i = 0; i < pud->units_count; ++i)
+     if (pud->units[i].x == x && pud->units[i].y == y &&
+         pud->units[i].type == type && pud->units[i].player == player)
+       return EINA_TRUE;
+   return EINA_FALSE;
+}
+
+int
+editor_regression_run(const char *dir)
+{
+   char input[PATH_MAX], output[PATH_MAX];
+   unsigned int i, x, y, sw, sh;
+   unsigned int expected;
+   Pud *pud, *saved;
+   Editor *ed, *reopened;
+   Evas_Object *fs;
+   const unsigned int n = sizeof(coast_units) / sizeof(coast_units[0]);
+   const uint16_t coast = tile_calculate(TILE_GROUND_LIGHT, TILE_GROUND_LIGHT,
+                                        TILE_WATER_LIGHT, TILE_WATER_LIGHT, 0,
+                                        PUD_ERA_FOREST);
+   snprintf(input, sizeof(input), "%s/coastal-input.pud", dir);
+   snprintf(output, sizeof(output), "%s/coastal-output.pud", dir);
+   pud = pud_open(NULL, PUD_OPEN_MODE_RW);
+   REQUIRE(pud);
+   REQUIRE(pud_unit_add(pud, 1, 1, PUD_PLAYER_RED, PUD_UNIT_HUMAN_START, 0));
+   REQUIRE(pud_unit_add(pud, 2, 1, PUD_PLAYER_RED, PUD_UNIT_FOOTMAN, 0));
+   REQUIRE(pud_unit_add(pud, 1, 4, PUD_PLAYER_BLUE, PUD_UNIT_ORC_START, 0));
+   REQUIRE(pud_unit_add(pud, 2, 4, PUD_PLAYER_BLUE, PUD_UNIT_GRUNT, 0));
+   for (i = 0; i < n; ++i)
+     {
+        const unsigned int ax = 4 + 4 * i;
+        sw = sh = pud_unit_size_get(coast_units[i]);
+        for (y = 10; y < 10 + sh; ++y)
+          for (x = ax; x < ax + sw; ++x)
+            REQUIRE(pud_tile_set(pud, x, y, coast));
+        REQUIRE(pud_unit_add(pud, ax, 10, (i % 2) ? PUD_PLAYER_BLUE : PUD_PLAYER_RED,
+                             coast_units[i], 0));
+     }
+   expected = pud->units_count;
+   REQUIRE(pud_check(pud, NULL) == PUD_ERROR_NONE);
+   REQUIRE(pud_write(pud, input));
+   pud_close(pud);
+
+   /* Use the actual application load and save entry points. */
+   ed = editor_new(input, 0);
+   REQUIRE(ed);
+   REQUIRE(ed->pud->units_count == expected);
+   REQUIRE(editor_save(ed, output));
+   saved = pud_open(output, PUD_OPEN_MODE_R);
+   REQUIRE(saved && saved->units_count == expected);
+   for (i = 0; i < n; ++i)
+     REQUIRE(has_unit(saved, 4 + 4 * i, 10, coast_units[i],
+                      (i % 2) ? PUD_PLAYER_BLUE : PUD_PLAYER_RED));
+   pud_close(saved);
+   fprintf(stderr, "PASS: six coastal structures saved and parsed\n");
+
+   /* Placement on an occupied coast must not overwrite unit anchors. */
+   ed->sel_unit = PUD_UNIT_HUMAN_SHIPYARD;
+   bitmap_cursor_size_set(ed, pud_unit_size_get(ed->sel_unit), pud_unit_size_get(ed->sel_unit));
+   bitmap_cursor_state_evaluate(ed, 4, 10);
+   Eina_Bool collision_ok = !bitmap_cursor_enabled_get(ed);
+   if (!collision_ok) fprintf(stderr, "FAIL: coastal placement accepted occupied footprint\n");
+
+   /* Repainting the same shoreline must not delete a valid building. */
+   Eina_Bool repaint_ok = bitmap_tile_set(ed, 4, 10, TILE_GROUND_LIGHT, TILE_GROUND_LIGHT,
+                                          TILE_WATER_LIGHT, TILE_WATER_LIGHT, 0, EINA_TRUE) &&
+                           ed->cells[10][4].unit_below == PUD_UNIT_HUMAN_SHIPYARD &&
+                           ed->pud->units_count == expected;
+   if (!repaint_ok) fprintf(stderr, "FAIL: compatible shore repaint deleted shipyard\n");
+   REQUIRE(collision_ok);
+   REQUIRE(repaint_ok);
+   REQUIRE(editor_save(ed, output));
+   reopened = editor_new(output, 0);
+   REQUIRE(reopened && reopened->pud->units_count == expected);
+   for (i = 0; i < n; ++i)
+     REQUIRE(reopened->cells[10][4 + 4 * i].unit_below == coast_units[i]);
+   fprintf(stderr, "PASS: edit, save, and reopen preserves all coastal structures\n");
+
+   fs = editor_file_selector_add(reopened, EINA_TRUE);
+   REQUIRE(fs);
+   const char *path = elm_fileselector_path_get(fs);
+   REQUIRE(path && path[0] && ecore_file_is_dir(path));
+   REQUIRE(elm_fileselector_expandable_get(fs));
+   fprintf(stderr, "PASS: Save As initializes a browsable directory: %s\n", path);
+   return EXIT_SUCCESS;
+}

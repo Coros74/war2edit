@@ -146,6 +146,15 @@ elm_main(int    argc,
      }
 
 
+#ifdef WAR2EDIT_BUILD_TESTS
+   const char *regression_dir = getenv("WAR2EDIT_REGRESSION_DIR");
+   if (regression_dir)
+     {
+        extern int editor_regression_run(const char *dir);
+        return editor_regression_run(regression_dir);
+     }
+#endif
+
    /* Open editors for each specified files */
    for (i = args; i < argc; ++i)
      {
