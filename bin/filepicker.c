@@ -348,7 +348,18 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
 }
 
 #ifdef WAR2EDIT_BUILD_TESTS
-/* Test the real list items and callbacks, not just a path stored in a model. */
+/* Test the rendered list rows, and invoke their real selection callbacks. */
+static void
+_test_pump(void)
+{
+   unsigned int i;
+   for (i = 0; i < 20; ++i)
+     {
+        ecore_main_loop_iterate_may_block(EINA_FALSE);
+        usleep(10000);
+     }
+}
+
 Eina_Bool
 filepicker_test_select(Evas_Object *box, const char *name)
 {
@@ -361,12 +372,31 @@ filepicker_test_select(Evas_Object *box, const char *name)
         const char *base = strrchr(row->path, '/');
         if (!strcmp(base ? base + 1 : row->path, name))
           {
-             elm_list_item_selected_set(item, EINA_TRUE);
-             /* Some EFL versions do not emit an item callback for programmatic
-              * selection. Invoke the same user callback reliably. */
-             _row_selected(row, p->list, item);
-             if (p->job) { ecore_job_del(p->job); _browse_job(p); }
-             return EINA_TRUE;
+             Evas_Object *object;
+             Evas_Coord x, y, w, h, lw, lh;
+             Eina_Bool directory = row->directory;
+             char *target = strdup(directory ? row->path : name);
+             elm_list_item_show(item);
+             _test_pump();
+             object = elm_list_item_object_get(item);
+             evas_object_geometry_get(p->list, NULL, NULL, &lw, &lh);
+             if (!object || !target || lw < 80 || lh < 60)
+               { free(target); return EINA_FALSE; }
+             evas_object_geometry_get(object, &x, &y, &w, &h);
+             if (!evas_object_visible_get(object) || w <= 0 || h <= 0)
+               { free(target); return EINA_FALSE; }
+             fprintf(stderr, "Visible file picker row: %s (%dx%d)\n", name, w, h);
+             /* Feed a real mouse click to the row on the editor canvas. */
+             Evas *canvas = evas_object_evas_get(object);
+             evas_event_feed_mouse_in(canvas, 0, NULL);
+             evas_event_feed_mouse_move(canvas, x + w / 2, y + h / 2, 0, NULL);
+             evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
+             evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
+             _test_pump();
+             char *selected = directory ? strdup(p->directory) : _entry_get(p->name);
+             Eina_Bool ok = selected && !strcmp(selected, target);
+             free(selected); free(target);
+             return ok;
           }
      }
    return EINA_FALSE;
@@ -391,7 +421,11 @@ void
 filepicker_test_submit(Evas_Object *box, const char *path)
 {
    Picker *p = evas_object_data_get(box, PICKER_KEY);
-   if (path) _entry_set(p->name, path);
+   if (path)
+     {
+        if (!elm_entry_editable_get(p->name)) return;
+        _entry_set(p->name, path);
+     }
    evas_object_smart_callback_call(p->submit, "clicked", NULL);
 }
 #endif

@@ -3,7 +3,7 @@ name: Anylinux AppImage
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [master, "fix/**"]
     paths:
       - '.github/workflows/appimage.yml'
       - 'bin/**'
@@ -58,6 +58,12 @@ jobs:
           ldd /usr/bin/war2edit
           install -Dm644 COPYING /usr/share/war2edit/COPYING
           install -Dm644 /tmp/war2tools/LICENSE /usr/share/war2edit/war2tools-LICENSE
+      - name: Build regression-only executable for packaged runtime test
+        run: |
+          cmake -S . -B build-tests -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_C_FLAGS=-fcommon -DWAR2EDIT_BUILD_TESTS=ON
+          cmake --build build-tests --parallel
+          cp build-tests/bin/war2edit war2edit-regression
       - name: Bundle Anylinux AppImage with Sharun
         shell: bash
         run: |
@@ -82,7 +88,7 @@ jobs:
               if [[ -d "$dir" ]]; then extras+=("$dir"); fi
             done
           done
-          ./quick-sharun /usr/bin/war2edit /usr/bin/efreetd /usr/lib/libpud.so /usr/lib/libwar2.so "${extras[@]}"
+          ./quick-sharun /usr/bin/war2edit "$PWD/war2edit-regression" /usr/bin/efreetd /usr/lib/libpud.so /usr/lib/libwar2.so "${extras[@]}"
           # Eina's prefix discovery must point to the bundled files, not /usr.
           cat > "$APPDIR/bin/war2edit-paths.hook" <<'EOF'
           export WAR2EDIT_PREFIX="$APPDIR"
@@ -105,6 +111,15 @@ jobs:
           EOF
           test -f "$APPDIR/share/war2edit/themes/default.edj"
           test -f "$APPDIR/share/war2edit/sprites/units/units.eet"
+          # Exercise the real editor UI and filesystem operations using the
+          # exact staged runtime libraries before producing the AppImage.
+          export WAR2EDIT_REGRESSION_DIR="$(mktemp -d)"
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          dbus-run-session -- xvfb-run -a timeout 90 "$APPDIR/AppRun" war2edit-regression
+          unset WAR2EDIT_REGRESSION_DIR XDG_RUNTIME_DIR
+          # Do not ship the test-only executable in the production artifact.
+          rm -f "$APPDIR/bin/war2edit-regression" "$APPDIR/shared/bin/war2edit-regression"
           mkdir -p "$OUTPATH"
           ./quick-sharun --make-appimage
           test -s "$OUTPATH/$OUTNAME"
