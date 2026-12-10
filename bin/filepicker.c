@@ -11,7 +11,8 @@ typedef struct
 {
    Editor *ed;
    Eina_Bool save;
-   Evas_Object *window, *box, *list, *path, *name, *status, *submit;
+   Evas_Object *window, *list, *path, *name, *status, *submit;
+   Evas_Object *home, *up, *go, *cancel;
    char *directory, *overwrite, *pending_dir;
    Ecore_Job *job;
 } Picker;
@@ -265,16 +266,31 @@ _picker_free(void *data, Evas *evas EINA_UNUSED, Evas_Object *obj, void *event E
    free(p->pending_dir); free(p->directory); free(p->overwrite); free(p);
 }
 
-static Evas_Object *
-_row(Evas_Object *parent)
+static void
+_place(Evas_Object *object, int x, int y, int w, int h)
 {
-   Evas_Object *box = elm_box_add(parent);
-   elm_box_horizontal_set(box, EINA_TRUE);
-   evas_object_size_hint_weight_set(box, EVAS_HINT_EXPAND, 0);
-   evas_object_size_hint_align_set(box, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   elm_box_pack_end(parent, box);
-   evas_object_show(box);
-   return box;
+   evas_object_move(object, x, y);
+   evas_object_resize(object, w, h);
+}
+
+static void
+_layout(void *data, Evas *evas EINA_UNUSED, Evas_Object *object, void *event EINA_UNUSED)
+{
+   Picker *p = data;
+   int w, h;
+   evas_object_geometry_get(object, NULL, NULL, &w, &h);
+   /* The old in-window layout collapsed expandable widgets to zero height.
+    * Lay out the simple dialog relative to its actual window dimensions. */
+   if (w < 420 || h < 260) return;
+   _place(p->home, 10, 10, 70, 36);
+   _place(p->up, 85, 10, 60, 36);
+   _place(p->path, 150, 10, w - 225, 36);
+   _place(p->go, w - 70, 10, 60, 36);
+   _place(p->list, 10, 54, w - 20, h - 146);
+   _place(p->status, 10, h - 86, w - 20, 30);
+   _place(p->name, 10, h - 46, w - 180, 36);
+   _place(p->cancel, w - 165, h - 46, 75, 36);
+   _place(p->submit, w - 85, h - 46, 75, 36);
 }
 
 static Evas_Object *
@@ -283,7 +299,6 @@ _button(Evas_Object *row, const char *title, Evas_Smart_Cb cb, Picker *p)
    Evas_Object *button = elm_button_add(row);
    elm_object_text_set(button, title);
    evas_object_smart_callback_add(button, "clicked", cb, p);
-   elm_box_pack_end(row, button);
    evas_object_show(button);
    return button;
 }
@@ -299,7 +314,6 @@ _entry(Evas_Object *row, const char *guide, Evas_Smart_Cb cb, Picker *p)
    evas_object_size_hint_weight_set(entry, EVAS_HINT_EXPAND, 0);
    evas_object_size_hint_align_set(entry, EVAS_HINT_FILL, EVAS_HINT_FILL);
    evas_object_smart_callback_add(entry, "activated", cb, p);
-   elm_box_pack_end(row, entry);
    evas_object_show(entry);
    return entry;
 }
@@ -309,7 +323,7 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
 {
    if (ed->fs) return ed->fs;
    Picker *p = calloc(1, sizeof(*p));
-   Evas_Object *row;
+   Evas_Object *bg;
    char *directory;
    if (!p) return NULL;
    p->ed = ed; p->save = save;
@@ -318,41 +332,37 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    elm_win_title_set(p->window, save ? "Save map" : "Open map");
    elm_win_autodel_set(p->window, EINA_TRUE);
    elm_win_modal_set(p->window, EINA_TRUE);
-   p->box = elm_box_add(p->window);
-   elm_win_resize_object_add(p->window, p->box);
-   evas_object_data_set(p->box, PICKER_KEY, p);
-   evas_object_event_callback_add(p->box, EVAS_CALLBACK_DEL, _picker_free, p);
-   evas_object_size_hint_weight_set(p->box, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(p->box, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   evas_object_size_hint_min_set(p->box, 600, 360);
-   row = _row(p->box);
-   _button(row, "Home", _home, p);
-   _button(row, "Up", _up, p);
-   p->path = _entry(row, "Folder path", _go, p);
-   _button(row, "Go", _go, p);
-   p->list = elm_list_add(p->box);
+   evas_object_data_set(p->window, PICKER_KEY, p);
+   evas_object_event_callback_add(p->window, EVAS_CALLBACK_DEL, _picker_free, p);
+   bg = elm_bg_add(p->window);
+   evas_object_size_hint_weight_set(bg, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(bg, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   evas_object_size_hint_min_set(bg, 420, 260);
+   elm_win_resize_object_add(p->window, bg);
+   evas_object_show(bg);
+   p->home = _button(p->window, "Home", _home, p);
+   p->up = _button(p->window, "Up", _up, p);
+   p->path = _entry(p->window, "Folder path", _go, p);
+   p->go = _button(p->window, "Go", _go, p);
+   p->list = elm_list_add(p->window);
    elm_list_mode_set(p->list, ELM_LIST_SCROLL);
-   evas_object_size_hint_weight_set(p->list, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(p->list, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   evas_object_size_hint_min_set(p->list, 300, 160);
-   elm_box_pack_end(p->box, p->list);
    evas_object_show(p->list);
-   p->status = elm_label_add(p->box);
-   elm_box_pack_end(p->box, p->status);
+   p->status = elm_label_add(p->window);
    evas_object_show(p->status);
-   row = _row(p->box);
-   p->name = _entry(row, "File name or full path", _submit, p);
-   _button(row, "Cancel", _cancel, p);
-   p->submit = _button(row, save ? "Save" : "Open", _submit, p);
+   p->name = _entry(p->window, "File name or full path", _submit, p);
+   p->cancel = _button(p->window, "Cancel", _cancel, p);
+   p->submit = _button(p->window, save ? "Save" : "Open", _submit, p);
+   evas_object_event_callback_add(p->window, EVAS_CALLBACK_RESIZE, _layout, p);
    directory = ed->filename ? ecore_file_dir_get(ed->filename) : NULL;
    _browse(p, directory && ecore_file_is_dir(directory) ? directory : eina_environment_home_get());
    free(directory);
    if (!p->directory) _browse(p, "/");
-   ed->fs = p->box;
-   evas_object_show(p->box);
+   ed->fs = p->window;
    evas_object_resize(p->window, 740, 520);
    evas_object_show(p->window);
-   return p->box;
+   evas_object_resize(p->window, 740, 520);
+   _layout(p, NULL, p->window, NULL);
+   return p->window;
 }
 
 void
@@ -398,7 +408,9 @@ filepicker_test_select(Evas_Object *box, const char *name)
              _test_pump();
              object = elm_list_item_object_get(item);
              evas_object_geometry_get(p->list, NULL, NULL, &lw, &lh);
-             fprintf(stderr, "Picker list %dx%d, item=%p\n", lw, lh, (void *)object);
+             int ww, wh;
+             evas_object_geometry_get(p->window, NULL, NULL, &ww, &wh);
+             fprintf(stderr, "Picker window %dx%d, list %dx%d, item=%p\n", ww, wh, lw, lh, (void *)object);
              if (!object || !target || lw < 80 || lh < 60)
                { free(target); return EINA_FALSE; }
              evas_object_geometry_get(object, &x, &y, &w, &h);
