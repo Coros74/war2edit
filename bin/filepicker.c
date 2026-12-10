@@ -267,30 +267,11 @@ _picker_free(void *data, Evas *evas EINA_UNUSED, Evas_Object *obj, void *event E
 }
 
 static void
-_place(Evas_Object *object, int x, int y, int w, int h)
+_pack(Evas_Object *table, Evas_Object *object, int col, int row, int cols, int rows)
 {
-   evas_object_move(object, x, y);
-   evas_object_resize(object, w, h);
-}
-
-static void
-_layout(void *data, Evas *evas EINA_UNUSED, Evas_Object *object, void *event EINA_UNUSED)
-{
-   Picker *p = data;
-   int w, h;
-   evas_object_geometry_get(object, NULL, NULL, &w, &h);
-   /* The old in-window layout collapsed expandable widgets to zero height.
-    * Lay out the simple dialog relative to its actual window dimensions. */
-   if (w < 420 || h < 260) return;
-   _place(p->home, 10, 10, 70, 36);
-   _place(p->up, 85, 10, 60, 36);
-   _place(p->path, 150, 10, w - 225, 36);
-   _place(p->go, w - 70, 10, 60, 36);
-   _place(p->list, 10, 54, w - 20, h - 146);
-   _place(p->status, 10, h - 86, w - 20, 30);
-   _place(p->name, 10, h - 46, w - 180, 36);
-   _place(p->cancel, w - 165, h - 46, 75, 36);
-   _place(p->submit, w - 85, h - 46, 75, 36);
+   evas_object_size_hint_weight_set(object, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(object, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   elm_table_pack(table, object, col, row, cols, rows);
 }
 
 static Evas_Object *
@@ -323,38 +304,45 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
 {
    if (ed->fs) return ed->fs;
    Picker *p = calloc(1, sizeof(*p));
-   Evas_Object *bg;
+   Evas_Object *table;
    char *directory;
    if (!p) return NULL;
    p->ed = ed; p->save = save;
-   p->window = elm_win_add(ed->win, "war2edit-file-dialog", ELM_WIN_DIALOG_BASIC);
+   p->window = elm_win_util_standard_add("war2edit-file-dialog", save ? "Save map" : "Open map");
    if (!p->window) { free(p); return NULL; }
    elm_win_title_set(p->window, save ? "Save map" : "Open map");
    elm_win_autodel_set(p->window, EINA_TRUE);
    /* The parent owns the file dialog; keep the window responsive. */
    evas_object_data_set(p->window, PICKER_KEY, p);
    evas_object_event_callback_add(p->window, EVAS_CALLBACK_DEL, _picker_free, p);
-   bg = elm_bg_add(p->window);
-   evas_object_size_hint_weight_set(bg, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(bg, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   evas_object_size_hint_min_set(bg, 420, 260);
-   elm_win_resize_object_add(p->window, bg);
-   evas_object_show(bg);
-   evas_object_pass_events_set(bg, EINA_TRUE);
-   evas_object_lower(bg);
-   p->home = _button(p->window, "Home", _home, p);
-   p->up = _button(p->window, "Up", _up, p);
-   p->path = _entry(p->window, "Folder path", _go, p);
-   p->go = _button(p->window, "Go", _go, p);
-   p->list = elm_list_add(p->window);
+   table = elm_table_add(p->window);
+   elm_table_homogeneous_set(table, EINA_TRUE);
+   elm_table_padding_set(table, 5, 5);
+   evas_object_size_hint_weight_set(table, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(table, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   p->home = _button(table, "Home", _home, p);
+   p->up = _button(table, "Up", _up, p);
+   p->path = _entry(table, "Folder path", _go, p);
+   p->go = _button(table, "Go", _go, p);
+   p->list = elm_list_add(table);
    elm_list_mode_set(p->list, ELM_LIST_SCROLL);
    evas_object_show(p->list);
-   p->status = elm_label_add(p->window);
+   p->status = elm_label_add(table);
    evas_object_show(p->status);
-   p->name = _entry(p->window, "File name or full path", _submit, p);
-   p->cancel = _button(p->window, "Cancel", _cancel, p);
-   p->submit = _button(p->window, save ? "Save" : "Open", _submit, p);
-   evas_object_event_callback_add(p->window, EVAS_CALLBACK_RESIZE, _layout, p);
+   p->name = _entry(table, "File name or full path", _submit, p);
+   p->cancel = _button(table, "Cancel", _cancel, p);
+   p->submit = _button(table, save ? "Save" : "Open", _submit, p);
+   _pack(table, p->home, 0, 0, 2, 1);
+   _pack(table, p->up, 2, 0, 1, 1);
+   _pack(table, p->path, 3, 0, 7, 1);
+   _pack(table, p->go, 10, 0, 2, 1);
+   _pack(table, p->list, 0, 1, 12, 9);
+   _pack(table, p->status, 0, 10, 12, 1);
+   _pack(table, p->name, 0, 11, 8, 1);
+   _pack(table, p->cancel, 8, 11, 2, 1);
+   _pack(table, p->submit, 10, 11, 2, 1);
+   elm_win_resize_object_add(p->window, table);
+   evas_object_show(table);
    directory = ed->filename ? ecore_file_dir_get(ed->filename) : NULL;
    _browse(p, directory && ecore_file_is_dir(directory) ? directory : eina_environment_home_get());
    free(directory);
@@ -363,7 +351,6 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    evas_object_resize(p->window, 740, 520);
    evas_object_show(p->window);
    evas_object_resize(p->window, 740, 520);
-   _layout(p, NULL, p->window, NULL);
    return p->window;
 }
 
