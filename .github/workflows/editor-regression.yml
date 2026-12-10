@@ -1,7 +1,7 @@
 name: Editor regression tests
 on:
   push:
-    branches: [fix/coastal-save, master]
+    branches: ["fix/**", master]
     paths:
       - 'bin/**'
       - 'tests/**'

@@ -110,12 +110,38 @@ editor_regression_run(const char *dir)
      REQUIRE(reopened->cells[10][4 + 4 * i].unit_below == coast_units[i]);
    fprintf(stderr, "PASS: edit, save, and reopen preserves all coastal structures\n");
 
+   /* Create a real nested directory and a valid PUD for the file picker. */
+   char nested[PATH_MAX], nested_file[PATH_MAX], saved_file[PATH_MAX];
+   snprintf(nested, sizeof(nested), "%s/maps", dir);
+   snprintf(nested_file, sizeof(nested_file), "%s/maps/nested.pud", dir);
+   snprintf(saved_file, sizeof(saved_file), "%s/maps/saved.pud", dir);
+   REQUIRE(ecore_file_mkdir(nested));
+   REQUIRE(ecore_file_cp(output, nested_file));
+   fs = editor_file_selector_add(reopened, EINA_FALSE);
+   REQUIRE(fs && filepicker_test_has_row(fs, "maps"));
+   REQUIRE(filepicker_test_has_row(fs, "coastal-output.pud"));
+   REQUIRE(filepicker_test_select(fs, "maps"));
+   REQUIRE(filepicker_test_has_row(fs, "nested.pud"));
+   REQUIRE(filepicker_test_select(fs, "nested.pud"));
+   unsigned int count = editors_count();
+   filepicker_test_submit(fs, NULL);
+   REQUIRE(editors_count() == count + 1);
+   fprintf(stderr, "PASS: Open shows actual directory/file rows, navigates and opens PUD\n");
+
    fs = editor_file_selector_add(reopened, EINA_TRUE);
-   REQUIRE(fs);
-   const char *path = elm_fileselector_path_get(fs);
-   REQUIRE(path && path[0] && ecore_file_is_dir(path));
-   REQUIRE(!strcmp(path, dir));
-   REQUIRE(elm_fileselector_expandable_get(fs));
-   fprintf(stderr, "PASS: Save As initializes a browsable directory: %s\n", path);
+   REQUIRE(fs && filepicker_test_has_row(fs, "maps"));
+   REQUIRE(filepicker_test_select(fs, "maps"));
+   filepicker_test_submit(fs, "saved.pud");
+   REQUIRE(ecore_file_exists(saved_file));
+   saved = pud_open(saved_file, PUD_OPEN_MODE_R);
+   REQUIRE(saved && saved->units_count == expected + 1);
+   pud_close(saved);
+   fprintf(stderr, "PASS: Save As navigates to clicked folder and writes valid PUD\n");
+   fs = editor_file_selector_add(reopened, EINA_FALSE);
+   REQUIRE(fs && filepicker_test_has_row(fs, "saved.pud"));
+   count = editors_count();
+   filepicker_test_submit(fs, output);
+   REQUIRE(editors_count() == count + 1);
+   fprintf(stderr, "PASS: Open accepts a typed absolute path\n");
    return EXIT_SUCCESS;
 }

@@ -34,6 +34,7 @@ add_executable(war2edit
    main.c
    editor.c
    editor.h
+   filepicker.c
    log.c
    log.h
    bitmap.c

@@ -133,7 +133,6 @@ struct _Editor
    Evas_Object *radio_units_reset;
    Evas_Object *pop;
 
-   Eina_Stringshare *save_file_tmp;
 
    Eina_Array  *orc_menus;
    Eina_Array  *human_menus;
@@ -272,6 +271,12 @@ editor_player_switch_race(Editor     *ed,
 Evas_Object *
 editor_file_selector_add(Editor    *ed,
                          Eina_Bool  save);
+
+#ifdef WAR2EDIT_BUILD_TESTS
+Eina_Bool filepicker_test_select(Evas_Object *box, const char *name);
+Eina_Bool filepicker_test_has_row(Evas_Object *box, const char *name);
+void filepicker_test_submit(Evas_Object *box, const char *path);
+#endif
 
 Evas_Object *editor_inwin_add(Editor *ed);
 void
