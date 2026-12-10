@@ -87,9 +87,25 @@ editor_regression_run(const char *dir)
    if (!repaint_ok) fprintf(stderr, "FAIL: compatible shore repaint deleted shipyard\n");
    REQUIRE(collision_ok);
    REQUIRE(repaint_ok);
+   bitmap_cursor_state_evaluate(ed, ed->pud->map_w - 1, ed->pud->map_h - 1);
+   REQUIRE(!bitmap_cursor_enabled_get(ed));
+
+   /* Check a newly placed shipyard on an otherwise free shoreline. */
+   sw = sh = pud_unit_size_get(ed->sel_unit);
+   for (y = 18; y < 18 + sh; ++y)
+     for (x = 4; x < 4 + sw; ++x)
+       REQUIRE(bitmap_tile_set(ed, x, y, TILE_GROUND_LIGHT, TILE_GROUND_LIGHT,
+                               TILE_WATER_LIGHT, TILE_WATER_LIGHT, 0, EINA_TRUE));
+   bitmap_cursor_state_evaluate(ed, 4, 18);
+   REQUIRE(bitmap_cursor_enabled_get(ed));
+   REQUIRE(bitmap_unit_set(ed, PUD_UNIT_HUMAN_SHIPYARD, PUD_PLAYER_RED, 0,
+                          4, 18, sw, sh, 0) == UNIT_BELOW);
+   REQUIRE(editor_unit_ref(ed, 4, 18, UNIT_BELOW));
    REQUIRE(editor_save(ed, output));
+   REQUIRE(ed->filename && !strcmp(ed->filename, output));
    reopened = editor_new(output, 0);
-   REQUIRE(reopened && reopened->pud->units_count == expected);
+   REQUIRE(reopened && reopened->pud->units_count == expected + 1);
+   REQUIRE(reopened->cells[18][4].unit_below == PUD_UNIT_HUMAN_SHIPYARD);
    for (i = 0; i < n; ++i)
      REQUIRE(reopened->cells[10][4 + 4 * i].unit_below == coast_units[i]);
    fprintf(stderr, "PASS: edit, save, and reopen preserves all coastal structures\n");
@@ -98,6 +114,7 @@ editor_regression_run(const char *dir)
    REQUIRE(fs);
    const char *path = elm_fileselector_path_get(fs);
    REQUIRE(path && path[0] && ecore_file_is_dir(path));
+   REQUIRE(!strcmp(path, dir));
    REQUIRE(elm_fileselector_expandable_get(fs));
    fprintf(stderr, "PASS: Save As initializes a browsable directory: %s\n", path);
    return EXIT_SUCCESS;

@@ -270,6 +270,12 @@ _click_handle(Editor *ed,
         orient = sprite_info_random_get();
 
         bitmap_cursor_size_get(ed, &w, &h);
+        /* A click may occur without a preceding mouse-move event. */
+        if (pud_unit_coast_building_is(ed->sel_unit))
+          {
+             bitmap_cursor_state_evaluate(ed, x, y);
+             if (!bitmap_cursor_enabled_get(ed)) return;
+          }
         snapshot_push(ed);
         type = bitmap_unit_set(ed, ed->sel_unit, ed->sel_player,
                                orient, x, y, w, h,
@@ -508,6 +514,13 @@ bitmap_cursor_state_evaluate(Editor       *ed,
    int cw, ch;
 
    bitmap_cursor_size_get(ed, &cw, &ch);
+   if (cw <= 0 || ch <= 0 || x >= ed->pud->map_w || y >= ed->pud->map_h ||
+       (unsigned int)cw > ed->pud->map_w - x ||
+       (unsigned int)ch > ed->pud->map_h - y)
+     {
+        bitmap_cursor_enabled_set(ed, EINA_FALSE);
+        return;
+     }
 
 #define CELLS_TYPE(type_, op_) \
    _cells_type_get(ed->cells, x, y, cw, ch, type_, op_)
@@ -557,10 +570,11 @@ bitmap_cursor_state_evaluate(Editor       *ed,
                }
              else if (CELLS_TYPE(tile_water_is, _exclusive_op)) /* border water-ground */
                {
-                  if (pud_unit_coast_building_is(ed->sel_unit))
-                    bitmap_cursor_enabled_set(ed, EINA_TRUE);
-                  else
-                    bitmap_cursor_enabled_set(ed, EINA_FALSE);
+                  /* Coastal structures still occupy the ground unit layer.
+                   * Never let a new building overwrite another unit's anchor. */
+                  bitmap_cursor_enabled_set(ed,
+                     pud_unit_coast_building_is(ed->sel_unit) &&
+                     !_unit_below_cursor_is(ed, x, y, cw, ch, UNIT_BELOW));
                }
              else /* ground */
                {
@@ -1423,12 +1437,16 @@ _bitmap_full_tile_set(Editor   *ed,
          * Big fat-*ss condition!
          * When NOT to delete a unit:
          *  - unit is marine and tile is water
+         *  - a coastal building spans land and water; either is valid
+         *    for an individual tile in its footprint
          *  - unit is flying
          *  - unit is land and
          *    - if unit is a building and tile is constructible
          *    - else (unit is not a building) if tile is walkable
          */
         if (!((TILE_WATER_IS(c) && pud_unit_marine_is(c->unit_below)) ||
+              (pud_unit_coast_building_is(c->unit_below) &&
+               (TILE_WATER_IS(c) || TILE_WALKABLE_IS(c))) ||
               (pud_unit_flying_is(c->unit_below)) ||
               (pud_unit_land_is(c->unit_below) &&
                ((!pud_unit_building_is(c->unit_below) &&

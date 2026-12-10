@@ -967,7 +967,9 @@ editor_save(Editor     *ed,
    editor_notif_send(ed, "PUD \"%s\" saved.", file);
    INF("Map has been saved to \"%s\"", file);
    ed->saved = EINA_TRUE;
-   editor_name_set(ed, file, EINA_FALSE);
+   /* Save As becomes the current file; subsequent Save uses this path. */
+   eina_stringshare_replace(&ed->filename, file);
+   editor_name_set(ed, ed->filename, EINA_FALSE);
    return EINA_TRUE;
 }
 
@@ -1641,6 +1643,14 @@ editor_file_selector_add(Editor    *ed,
    elm_fileselector_multi_select_set(obj, EINA_FALSE);
    elm_fileselector_expandable_set(obj, EINA_TRUE);
    elm_fileselector_mode_set(obj, ELM_FILESELECTOR_LIST);
+   /* EFL does not create a directory model until a path is supplied.
+    * Use the current map's directory, or Home for an unsaved map. */
+   char *directory = ed->filename ? ecore_file_dir_get(ed->filename) : NULL;
+   if (directory && ecore_file_is_dir(directory))
+     elm_fileselector_path_set(obj, directory);
+   else
+     elm_fileselector_path_set(obj, eina_environment_home_get());
+   free(directory);
    elm_fileselector_buttons_ok_cancel_set(obj, EINA_TRUE);
    evas_object_size_hint_weight_set(obj, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(obj, EVAS_HINT_FILL, EVAS_HINT_FILL);
