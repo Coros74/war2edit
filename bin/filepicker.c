@@ -11,7 +11,7 @@ typedef struct
 {
    Editor *ed;
    Eina_Bool save;
-   Evas_Object *window, *list, *path, *name, *status, *submit;
+   Evas_Object *window, *table, *list, *path, *name, *status, *submit;
    Evas_Object *home, *up, *go, *cancel;
    char *directory, *overwrite, *pending_dir;
    Ecore_Job *job;
@@ -267,6 +267,19 @@ _picker_free(void *data, Evas *evas EINA_UNUSED, Evas_Object *obj, void *event E
 }
 
 static void
+_table_layout(void *data, Evas *evas EINA_UNUSED, Evas_Object *win, void *event EINA_UNUSED)
+{
+   Picker *p = data;
+   int width, height;
+   evas_object_geometry_get(win, NULL, NULL, &width, &height);
+   if (width > 0 && height > 0)
+     {
+        evas_object_move(p->table, 0, 0);
+        evas_object_resize(p->table, width, height);
+     }
+}
+
+static void
 _pack(Evas_Object *table, Evas_Object *object, int col, int row, int cols, int rows)
 {
    evas_object_size_hint_weight_set(object, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
@@ -315,7 +328,7 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    /* The parent owns the file dialog; keep the window responsive. */
    evas_object_data_set(p->window, PICKER_KEY, p);
    evas_object_event_callback_add(p->window, EVAS_CALLBACK_DEL, _picker_free, p);
-   table = elm_table_add(p->window);
+   table = p->table = elm_table_add(p->window);
    elm_table_homogeneous_set(table, EINA_TRUE);
    elm_table_padding_set(table, 5, 5);
    evas_object_size_hint_weight_set(table, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
@@ -341,8 +354,10 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    _pack(table, p->name, 0, 11, 8, 1);
    _pack(table, p->cancel, 8, 11, 2, 1);
    _pack(table, p->submit, 10, 11, 2, 1);
-   elm_win_resize_object_add(p->window, table);
+   /* Explicitly fill the window; the old automatic resize hint could
+    * leave the table centered around (0,0) with negative coordinates. */
    evas_object_show(table);
+   evas_object_event_callback_add(p->window, EVAS_CALLBACK_RESIZE, _table_layout, p);
    directory = ed->filename ? ecore_file_dir_get(ed->filename) : NULL;
    _browse(p, directory && ecore_file_is_dir(directory) ? directory : eina_environment_home_get());
    free(directory);
@@ -351,6 +366,7 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    evas_object_resize(p->window, 740, 520);
    evas_object_show(p->window);
    evas_object_resize(p->window, 740, 520);
+   _table_layout(p, NULL, p->window, NULL);
    return p->window;
 }
 
@@ -404,7 +420,8 @@ filepicker_test_select(Evas_Object *box, const char *name)
                { free(target); return EINA_FALSE; }
              evas_object_geometry_get(object, &x, &y, &w, &h);
              fprintf(stderr, "Picker item %dx%d at %d,%d, visible=%d\n", w, h, x, y, evas_object_visible_get(object));
-             if (!evas_object_visible_get(object) || w <= 0 || h <= 0)
+             if (!evas_object_visible_get(object) || w <= 0 || h <= 0 ||
+                 x < 0 || y < 0 || x + w > ww || y + h > wh)
                { free(target); return EINA_FALSE; }
              fprintf(stderr, "Visible file picker row: %s (%dx%d)\n", name, w, h);
              /* The production AppImage is independently exercised with X11
