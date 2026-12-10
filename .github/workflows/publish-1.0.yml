@@ -1,0 +1,67 @@
+name: Publish tested 1.0 AppImage
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/publish-1.0.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'Coros74/war2edit' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTED_RUN: '48644156065'
+      TESTED_COMMIT: '0b0087a2022f4e5cfbfe8bcfb0eef7e996d3fb0d'
+      RELEASE_TAG: v1.0
+    steps:
+      - name: Verify and download original tested build
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$TESTED_RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$TESTED_COMMIT"
+          test "$(gh run view "$TESTED_RUN" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          gh run download "$TESTED_RUN" --repo "$GITHUB_REPOSITORY" \
+            --name War2Edit-x86_64-AppImage --dir release
+          (
+            cd release
+            sha256sum --check SHA256SUMS
+          )
+      - name: Publish the exact tested AppImage
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace any assets."
+            exit 1
+          fi
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha 2>/dev/null); then
+            test "$tag_sha" = "$TESTED_COMMIT"
+          fi
+          cat > notes.md <<'EOF'
+          First packaged release of this War2Edit fork for Linux x86-64.
+
+          - Self-contained Anylinux AppImage built from the original War2Edit code and pinned war2tools, using Sharun.
+          - Includes the runtime libraries and map editor resources.
+          - Startup verified in GitHub Actions and the same binary manually tested by the repository owner.
+          - Known upstream bugs are not addressed by this packaging release.
+
+          Download `War2Edit-x86_64.AppImage`, mark it executable and run it:
+
+          ```sh
+          chmod +x War2Edit-x86_64.AppImage
+          ./War2Edit-x86_64.AppImage
+          ```
+
+          The release is from the [tested CI run](https://github.com/Coros74/war2edit/actions/runs/48644156065). A SHA-256 checksum is included. War2Edit source code is MIT licensed; the upstream project identifies Warcraft II artwork and game resources as Blizzard Entertainment property.
+          EOF
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$TESTED_COMMIT" --title "War2Edit 1.0" \
+            --notes-file notes.md --latest \
+            release/War2Edit-x86_64.AppImage release/SHA256SUMS
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,assets
