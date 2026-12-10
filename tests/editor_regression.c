@@ -23,6 +23,29 @@ has_unit(const Pud *pud, unsigned int x, unsigned int y, Pud_Unit type, Pud_Play
    return EINA_FALSE;
 }
 
+/* A newly loaded map must have real pixels even before the scroller lays out. */
+static Eina_Bool
+corner_tiles_rendered(Editor *ed)
+{
+   cairo_surface_t *surf = ed->bitmap.surf;
+   cairo_surface_flush(surf);
+   unsigned char *data = cairo_image_surface_get_data(surf);
+   int stride = cairo_image_surface_get_stride(surf);
+   int width = cairo_image_surface_get_width(surf);
+   int height = cairo_image_surface_get_height(surf);
+   if (!data || width < 32 || height < 32) return EINA_FALSE;
+   for (int row = 0; row < 2; ++row)
+     for (int col = 0; col < 2; ++col)
+       {
+          int y = row ? height - 16 : 16;
+          int x = col ? width - 16 : 16;
+          uint32_t pixel;
+          memcpy(&pixel, data + y * stride + x * 4, sizeof(pixel));
+          if (!(pixel >> 24)) return EINA_FALSE;
+       }
+   return EINA_TRUE;
+}
+
 int
 editor_regression_run(const char *dir)
 {
@@ -63,6 +86,17 @@ editor_regression_run(const char *dir)
    ed = editor_new(input, 0);
    REQUIRE(ed);
    REQUIRE(ed->pud->units_count == expected);
+   REQUIRE(corner_tiles_rendered(ed));
+   /* Force the layout-independent case, then clear the existing pixels so
+    * passing requires repainting the distant tiles, not just retaining them. */
+   evas_object_resize(ed->bitmap.img, 0, 0);
+   cairo_save(ed->bitmap.cr);
+   cairo_set_operator(ed->bitmap.cr, CAIRO_OPERATOR_CLEAR);
+   cairo_paint(ed->bitmap.cr);
+   cairo_restore(ed->bitmap.cr);
+   bitmap_refresh(ed, NULL);
+   REQUIRE(corner_tiles_rendered(ed));
+   fprintf(stderr, "PASS: loaded map renders all corners before widget layout\n");
    REQUIRE(editor_save(ed, output));
    saved = pud_open(output, PUD_OPEN_MODE_R);
    REQUIRE(saved && saved->units_count == expected);
@@ -105,6 +139,7 @@ editor_regression_run(const char *dir)
    REQUIRE(ed->filename && !strcmp(ed->filename, output));
    reopened = editor_new(output, 0);
    REQUIRE(reopened && reopened->pud->units_count == expected + 1);
+   REQUIRE(corner_tiles_rendered(reopened));
    REQUIRE(reopened->cells[18][4].unit_below == PUD_UNIT_HUMAN_SHIPYARD);
    for (i = 0; i < n; ++i)
      REQUIRE(reopened->cells[10][4 + 4 * i].unit_below == coast_units[i]);
@@ -143,5 +178,8 @@ editor_regression_run(const char *dir)
    filepicker_test_submit(fs, output);
    REQUIRE(editors_count() == count + 1);
    fprintf(stderr, "PASS: Open accepts a typed absolute path\n");
+   Editor *fresh = editor_new(NULL, 0);
+   REQUIRE(fresh && corner_tiles_rendered(fresh));
+   fprintf(stderr, "PASS: new map renders without mouse input\n");
    return EXIT_SUCCESS;
 }

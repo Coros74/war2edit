@@ -1784,7 +1784,7 @@ bitmap_refresh(Editor               *ed,
                const Eina_Rectangle *zone)
 {
    Eina_Rectangle area;
-   Eina_Rectangle img/*, update*/;
+   int width, height;
    int x2, y2;
    int i, j;
 
@@ -1866,32 +1866,11 @@ bitmap_refresh(Editor               *ed,
    /* (Pre)Selections last */
    bitmap_selections_draw(ed, area.x, area.y, area.w, area.h);
 
-   /* Image rectangle (relative to the image itself) */
-   img.x = 0;
-   img.y = 0;
-   evas_object_geometry_get(ed->bitmap.img, NULL, NULL, &img.w, &img.h);
-
-   /*
-    * FIXME
-    */
-
-   //bitmap_cells_to_coords(ed, area.x, area.y, &update.x, &update.y);
-   //bitmap_cells_to_coords(ed, area.x + area.w, area.y + area.h, &update.w, &update.h);
-
-   evas_object_image_data_update_add(ed->bitmap.img, 0, 0, img.w, img.h);
-#if 0
-   if (eina_rectangle_intersection(&update, &img))
-     {
-        DBG("Evas update: %"EINA_RECTANGLE_FORMAT, EINA_RECTANGLE_ARGS(&update));
-     }
-   else
-     {
-        WRN("Something is fishy... no intersection between the image "
-            "contour and the refresh area... "
-            "update is %"EINA_RECTANGLE_FORMAT", img is %"EINA_RECTANGLE_FORMAT,
-            EINA_RECTANGLE_ARGS(&update), EINA_RECTANGLE_ARGS(&img));
-     }
-#endif
+   /* The backing image exists before the scroller has completed layout.
+    * Notify Evas using pixel dimensions, not the widget's current geometry. */
+   cairo_surface_flush(ed->bitmap.surf);
+   evas_object_image_size_get(ed->bitmap.img, &width, &height);
+   evas_object_image_data_update_add(ed->bitmap.img, 0, 0, width, height);
 }
 
 void
@@ -1900,13 +1879,12 @@ bitmap_visible_zone_cells_get(const Editor   *ed,
 {
    int w, h;
 
-   evas_object_geometry_get(ed->bitmap.img, NULL, NULL, &w, &h);
-
-   bitmap_coords_to_cells(ed, 0, 0, &(zone->x), &(zone->y));
-   bitmap_coords_to_cells(ed, w, h, &(zone->w), &(zone->h));
-
-   zone->w -= (zone->x - 1);
-   zone->h -= (zone->y - 1);
+   /* The scrollable image is a full-map backing store. Its canvas geometry
+    * can be zero or incomplete during New/Open and during map resizing.
+    * Populate every tile when asked for a full refresh, regardless of layout. */
+   evas_object_image_size_get(ed->bitmap.img, &w, &h);
+   EINA_RECTANGLE_SET(zone, 0, 0,
+                      w / ed->bitmap.cell_w, h / ed->bitmap.cell_h);
 }
 
 void
