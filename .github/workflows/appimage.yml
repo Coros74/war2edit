@@ -1,0 +1,120 @@
+name: Anylinux AppImage
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/appimage.yml'
+      - 'bin/**'
+      - 'data/**'
+      - 'modules/**'
+      - 'cmake/**'
+      - 'CMakeLists.txt'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 35
+    env:
+      WAR2TOOLS_COMMIT: f782a6614d240547f029728a2d4bbb306768e804
+      SHARUN_COMMIT: caaa7f9fea6d79c07812c6a9ff0155ce1120a848
+      SHARUN_SHA256: df955ea266e8a040d59683b3d0fe5efccb25065281e2deb45743b9ddcdfe3a06
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - name: Install build and packaging dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf efl cairo \
+            libjpeg-turbo libpng xz curl wget patchelf file strace \
+            desktop-file-utils xorg-server-xvfb xorg-xauth xorg-xdpyinfo \
+            dbus ttf-dejavu mesa
+      - name: Check out War2Edit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and install pinned war2tools
+        run: |
+          git clone https://github.com/war2/war2tools.git /tmp/war2tools
+          git -C /tmp/war2tools checkout --detach "$WAR2TOOLS_COMMIT"
+          cmake -S /tmp/war2tools -B /tmp/war2tools/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+            -DCMAKE_C_STANDARD=99 -DCMAKE_C_FLAGS=-fcommon \
+            -DBUILD_TOOLS=OFF -DBUILD_PUD_UTIL=OFF
+          cmake --build /tmp/war2tools/build --parallel
+          cmake --install /tmp/war2tools/build
+          ldconfig
+          pkg-config --modversion pud war2
+      - name: Build and install War2Edit
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_C_FLAGS=-fcommon
+          cmake --build build --parallel
+          cmake --install build
+          ldconfig
+          ldd /usr/bin/war2edit
+          install -Dm644 COPYING /usr/share/war2edit/COPYING
+          install -Dm644 /tmp/war2tools/LICENSE /usr/share/war2edit/war2tools-LICENSE
+      - name: Bundle Anylinux AppImage with Sharun
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            "https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/$SHARUN_COMMIT/useful-tools/quick-sharun.sh" \
+            -o quick-sharun
+          echo "$SHARUN_SHA256  quick-sharun" | sha256sum -c -
+          chmod +x quick-sharun
+          export APPDIR="$PWD/AppDir"
+          export ICON=/usr/share/icons/war2edit.png
+          export DESKTOP=/usr/share/applications/war2edit.desktop
+          export OUTPATH="$PWD/dist"
+          export OUTNAME=War2Edit-x86_64.AppImage
+          export MAIN_BIN=war2edit
+          export ELM_ENGINE=software_x11
+          # EFL loads modules, image loaders, and themes dynamically.
+          extras=(/usr/share/war2edit /usr/lib/war2edit)
+          for component in ecore ecore_evas ecore_imf edje efreet eina elementary emotion evas ethumb eo efl; do
+            for dir in "/usr/lib/$component" "/usr/share/$component"; do
+              if [[ -d "$dir" ]]; then extras+=("$dir"); fi
+            done
+          done
+          ./quick-sharun /usr/bin/war2edit /usr/lib/libpud.so /usr/lib/libwar2.so "${extras[@]}"
+          # Eina's prefix discovery must point to the bundled files, not /usr.
+          cat > "$APPDIR/bin/war2edit-paths.hook" <<'EOF'
+          export WAR2EDIT_PREFIX="$APPDIR"
+          export WAR2EDIT_DATA_DIR="$APPDIR/share/war2edit"
+          export WAR2EDIT_LIB_DIR="$APPDIR/lib"
+          export WAR2EDIT_BIN_DIR="$APPDIR/bin"
+          export ELM_PREFIX="$APPDIR"
+          export ELM_DATA_DIR="$APPDIR/share/elementary"
+          export ELM_LIB_DIR="$APPDIR/lib"
+          export ECORE_PREFIX="$APPDIR"
+          export EVAS_PREFIX="$APPDIR"
+          export EDJE_PREFIX="$APPDIR"
+          export EFREET_PREFIX="$APPDIR"
+          export EFL_PREFIX="$APPDIR"
+          export ELM_ENGINE="${ELM_ENGINE:-software_x11}"
+          EOF
+          test -f "$APPDIR/share/war2edit/themes/default.edj"
+          test -f "$APPDIR/share/war2edit/sprites/units/units.eet"
+          mkdir -p "$OUTPATH"
+          ./quick-sharun --make-appimage
+          test -s "$OUTPATH/$OUTNAME"
+          sha256sum "$OUTPATH/$OUTNAME" | sed "s|$OUTPATH/||" > "$OUTPATH/SHA256SUMS"
+      - name: Turn on virtual display and smoke-test the editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./quick-sharun --test "$PWD/dist/War2Edit-x86_64.AppImage"
+      - name: Upload tested artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: War2Edit-x86_64-AppImage
+          path: |
+            dist/War2Edit-x86_64.AppImage
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
