@@ -331,7 +331,7 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    if (!p->window) { free(p); return NULL; }
    elm_win_title_set(p->window, save ? "Save map" : "Open map");
    elm_win_autodel_set(p->window, EINA_TRUE);
-   elm_win_modal_set(p->window, EINA_TRUE);
+   /* The parent owns the file dialog; keep the window responsive. */
    evas_object_data_set(p->window, PICKER_KEY, p);
    evas_object_event_callback_add(p->window, EVAS_CALLBACK_DEL, _picker_free, p);
    bg = elm_bg_add(p->window);
