@@ -340,6 +340,8 @@ editor_file_selector_add(Editor *ed, Eina_Bool save)
    evas_object_size_hint_min_set(bg, 420, 260);
    elm_win_resize_object_add(p->window, bg);
    evas_object_show(bg);
+   evas_object_pass_events_set(bg, EINA_TRUE);
+   evas_object_lower(bg);
    p->home = _button(p->window, "Home", _home, p);
    p->up = _button(p->window, "Up", _up, p);
    p->path = _entry(p->window, "Folder path", _go, p);
@@ -428,6 +430,7 @@ filepicker_test_select(Evas_Object *box, const char *name)
              _test_pump();
              char *selected = directory ? strdup(p->directory) : _entry_get(p->name);
              Eina_Bool ok = selected && !strcmp(selected, target);
+             if (!ok) fprintf(stderr, "Click expected %s, got %s\n", target, selected ? selected : "(none)");
              free(selected); free(target);
              return ok;
           }
