@@ -106,6 +106,16 @@ _subitem_disable(const Editor *ed,
 }
 
 
+/* Keep the visual selection in sync when a terrain type restricts a mode. */
+static void
+_option_force(Editor *ed, Seg group, unsigned int index, Editor_Sel value)
+{
+   ed->toolbar_initializing = EINA_TRUE;
+   editor_tb_sel_set(ed, value);
+   elm_toolbar_item_selected_set(toolbar_item_at(ed->segs[group], index), EINA_TRUE);
+   ed->toolbar_initializing = EINA_FALSE;
+}
+
 /*============================================================================*
  *                                  Callbacks                                 *
  *============================================================================*/
@@ -134,20 +144,21 @@ _seg_changed_cb(void        *data,
 
       case EDITOR_SEL_ACTION_ORC_WALLS:
       case EDITOR_SEL_ACTION_HUMAN_WALLS:
-         editor_sel_radius_set(ed, EDITOR_SEL_RADIUS_SMALL);
+         _option_force(ed, SEG_RADIUS, 0, EDITOR_SEL_RADIUS_SMALL);
+         _option_force(ed, SEG_SPREAD, 0, EDITOR_SEL_SPREAD_NORMAL);
          elm_object_disabled_set(ed->segs[SEG_RADIUS], EINA_TRUE);
          elm_object_disabled_set(ed->segs[SEG_SPREAD], EINA_TRUE);
          /* Fall through */
 
       case EDITOR_SEL_ACTION_TREES:
       case EDITOR_SEL_ACTION_ROCKS:
-         editor_sel_tint_set(ed, EDITOR_SEL_TINT_LIGHT);
+         _option_force(ed, SEG_TINT, 0, EDITOR_SEL_TINT_LIGHT);
          elm_object_disabled_set(ed->segs[SEG_TINT], EINA_TRUE);
          /* Fall through */
 
       case EDITOR_SEL_ACTION_WATER:
          if (editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_SPECIAL)
-           editor_sel_spread_set(ed, EDITOR_SEL_SPREAD_NORMAL);
+           _option_force(ed, SEG_SPREAD, 0, EDITOR_SEL_SPREAD_NORMAL);
          _subitem_disable(ed, SEG_SPREAD, 2);
          break;
 
@@ -269,11 +280,11 @@ toolbar_add(Editor      *ed,
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_medium.png", "Medium", "Use a medium brush", RM);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_big.png", "Large", "Use a large brush", RB);
 
-   toolbar_heading_add(options, "<b>Shape</b>");
+   toolbar_heading_add(options, "<b>Mode</b>");
    GROUP(SEG_SPREAD, options);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_squared.png", "Square", "Paint with a square brush", SN);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_circular.png", "Circle", "Paint with a circular brush", SC);
-   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", "Special", "Use the special terrain spread", SS);
+   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", "Details", "Paint decorative variants on grass or dirt with a square brush", SS);
 
    toolbar_heading_add(options, "<b>Tint</b>");
    GROUP(SEG_TINT, options);
@@ -283,6 +294,10 @@ toolbar_add(Editor      *ed,
 #undef SEG_IT_ADD
 #undef GROUP
    /* Always select the first item without firing editor actions before map setup. */
+   editor_sel_action_set(ed, EDITOR_SEL_ACTION_SELECTION);
+   editor_sel_spread_set(ed, EDITOR_SEL_SPREAD_NORMAL);
+   editor_sel_radius_set(ed, EDITOR_SEL_RADIUS_SMALL);
+   editor_sel_tint_set(ed, EDITOR_SEL_TINT_LIGHT);
    ed->toolbar_initializing = EINA_TRUE;
    for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); i++)
      {

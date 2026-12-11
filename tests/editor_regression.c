@@ -119,22 +119,46 @@ toolbar_regression(Editor *ed)
              REQUIRE(icon_w > 0 && icon_h > 0);
           }
      }
+   fprintf(stderr, "Toolbar geometry and icons verified; testing commands\n");
    /* Open the real file-picker through the new command button. */
    Evas_Object *open = evas_object_name_find(canvas, "war2edit.command.open");
    elm_toolbar_item_selected_set(evas_object_data_get(open, "command_item"), EINA_TRUE);
+   fprintf(stderr, "Open command returned\n");
    REQUIRE(ed->fs != NULL);
    editor_file_selector_close(ed);
 
+   fprintf(stderr, "Testing terrain selection\n");
    /* Terrain actions retain their original selection and disabled states. */
+   toolbar_actions_selected_set(ed, 2, EINA_TRUE); /* dirt */
+   Elm_Object_Item *square = toolbar_item_at(ed->segs[1], 0);
+   Elm_Object_Item *circle = toolbar_item_at(ed->segs[1], 1);
+   Elm_Object_Item *details = toolbar_item_at(ed->segs[1], 2);
+   elm_toolbar_item_selected_set(details, EINA_TRUE);
+   REQUIRE(editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_SPECIAL);
+   REQUIRE(elm_toolbar_item_selected_get(details) && !elm_toolbar_item_selected_get(square));
+   elm_toolbar_item_selected_set(circle, EINA_TRUE);
+   REQUIRE(editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_CIRCLE);
+   REQUIRE(elm_toolbar_item_selected_get(circle) && !elm_toolbar_item_selected_get(details));
+   elm_toolbar_item_selected_set(details, EINA_TRUE);
+   uint16_t ordinary = tile_calculate(TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
+                                     TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
+                                     TILE_RANDOMIZE, PUD_ERA_FOREST);
+   uint16_t decorative = tile_calculate(TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
+                                       TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
+                                       TILE_RANDOMIZE | TILE_SPECIAL, PUD_ERA_FOREST);
+   REQUIRE((ordinary & 0xf) <= 2 && (decorative & 0xf) > 2);
    toolbar_actions_selected_set(ed, 1, EINA_TRUE);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_WATER);
-   REQUIRE(elm_object_item_disabled_get(toolbar_item_at(ed->segs[1], 2)));
+   REQUIRE(elm_object_item_disabled_get(details));
+   REQUIRE(editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_NORMAL);
+   REQUIRE(elm_toolbar_item_selected_get(square) && !elm_toolbar_item_selected_get(details));
    toolbar_actions_selected_set(ed, 6, EINA_TRUE);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_HUMAN_WALLS);
    REQUIRE(elm_object_disabled_get(ed->segs[2]));
    toolbar_actions_selected_set(ed, 0, EINA_TRUE);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_SELECTION);
 
+   fprintf(stderr, "Testing view toggles\n");
    /* The toolbar must reserve map space and collapse without shifting cursor
     * coordinates relative to the visible map. */
    Evas_Object *terrain = evas_object_name_find(canvas, "war2edit.command.terrain");
@@ -179,6 +203,7 @@ toolbar_regression(Editor *ed)
 static int
 new_map_dialog_regression(Editor *ed)
 {
+   fprintf(stderr, "Testing new map modal\n");
    REQUIRE(ed && ed->mainconfig && ed->inwin);
    Evas *canvas = evas_object_evas_get(ed->win);
    Evas_Object *create = evas_object_name_find(canvas, "war2edit.newmap.create");

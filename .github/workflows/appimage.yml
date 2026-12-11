@@ -118,7 +118,7 @@ jobs:
           export WAR2EDIT_REGRESSION_DIR="$(mktemp -d)"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          dbus-run-session -- xvfb-run -a timeout 90 "$APPDIR/AppRun" war2edit-regression
+          dbus-run-session -- xvfb-run -a timeout -k 5 90 "$APPDIR/AppRun" war2edit-regression
           mkdir -p "$PWD/ci-maps/maps"
           cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/start.pud"
           cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/maps/nested.pud"
