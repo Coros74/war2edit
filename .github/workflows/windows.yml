@@ -126,6 +126,39 @@ jobs:
             }
             throw "Windows regression runner failed: $($p.ExitCode)"
           }
+      - name: Smoke test normal startup and exit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = Join-Path $env:RUNNER_TEMP 'War2Edit Portable Test'
+          $env:PATH = "$portable\bin;$env:SystemRoot\System32;$env:SystemRoot"
+          $env:WAR2EDIT_PREFIX = $portable
+          $env:WAR2EDIT_DATA_DIR = "$portable/share/war2edit"
+          $env:WAR2EDIT_LIB_DIR = "$portable/lib"
+          $env:ELM_PREFIX = $portable
+          $env:ELM_DATA_DIR = "$portable/share/elementary"
+          $env:ELM_LIB_DIR = "$portable/lib"
+          foreach ($component in 'ECORE','ECORE_EVAS','EVAS','EDJE','EFREET','EFL','ECORE_CON','EINA') {
+            [Environment]::SetEnvironmentVariable("${component}_PREFIX", $portable, 'Process')
+          }
+          $env:ELM_ENGINE = 'software_gdi'
+          $gui = Start-Process (Join-Path $portable 'bin/war2edit.exe') -PassThru -WorkingDirectory $env:RUNNER_TEMP
+          try {
+            for ($i=0; $i -lt 40; $i++) {
+              Start-Sleep -Milliseconds 500
+              $gui.Refresh()
+              if ($gui.HasExited) { throw "Editor exited unexpectedly: $($gui.ExitCode)" }
+              if ($gui.MainWindowHandle -ne 0) { break }
+            }
+            if ($gui.MainWindowHandle -eq 0) { throw 'Editor did not create a desktop window' }
+            Start-Sleep -Seconds 2
+            if (!$gui.CloseMainWindow()) { throw 'Could not send close to editor' }
+            if (!$gui.WaitForExit(15000)) { throw 'Editor did not exit after close' }
+            if ($gui.ExitCode -ne 0) { throw "Editor exited with code $($gui.ExitCode)" }
+            Write-Host 'PASS: normal Windows application startup and close'
+          } finally {
+            if (!$gui.HasExited) { $gui.Kill() }
+          }
       - name: Upload portable Windows artifact
         if: always() && steps.bundle.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -191,7 +191,25 @@ end:
      }
    return ret;
 }
+#ifdef _WIN32
+/* EFL 1.29's Windows Evas shutdown can block on image preload threads
+ * even after all editor windows have been closed. elm_main performs the
+ * application-owned cleanup (including maps, timers and snapshots) first.
+ * End the process without entering that broken toolkit teardown; Windows
+ * releases the remaining process-local toolkit resources. */
+int
+main(int argc, char **argv)
+{
+   int ret;
+   _elm_startup_time = ecore_time_unix_get();
+   if (elm_init(argc, argv) <= 0) return EXIT_FAILURE;
+   ret = elm_main(argc, argv);
+   fflush(NULL);
+   _Exit(ret);
+}
+#else
 ELM_MAIN()
+#endif
 
 Eina_Bool
 main_in_tree_is(void)
