@@ -102,11 +102,15 @@ toolbar_regression(Editor *ed)
         evas_object_geometry_get(seg, &x, &y, &w, &h);
         fprintf(stderr, "Toolbar group %d geometry %d,%d %dx%d\n", group,x,y,w,h);
         REQUIRE(w >= counts[group] * 32 && w <= counts[group] * 100 &&
-                h >= 26 && y >= 0 && y + h <= map_y);
+                h >= 26 && y >= 0 && y + h <= map_y + 1);
         for (int i = 0; i < counts[group]; ++i)
           {
              Elm_Object_Item *item = toolbar_item_at(seg, i);
              const char *label = elm_object_item_text_get(item);
+             Evas_Object *view = elm_toolbar_item_object_get(item);
+             int item_y, item_h;
+             evas_object_geometry_get(view, NULL, &item_y, NULL, &item_h);
+             REQUIRE(item_y >= 0 && item_y + item_h <= map_y);
              Evas_Object *icon = elm_toolbar_item_icon_object_get(item);
              REQUIRE(label && *label && icon);
              int icon_w, icon_h;

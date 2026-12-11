@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/appimage.yml'
       - 'bin/**'
+      - 'tests/**'
       - 'data/**'
       - 'modules/**'
       - 'cmake/**'
