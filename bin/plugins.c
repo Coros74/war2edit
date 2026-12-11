@@ -66,16 +66,21 @@ plugins_request(const char *type,
    char path[PATH_MAX];
    int bytes;
    Eina_Bool chk;
+#ifdef _WIN32
+   const char *extension = "dll";
+#else
+   const char *extension = "so";
+#endif
 
    if (main_in_tree_is())
      {
-        bytes = snprintf(path, sizeof(path), "%s/modules/%s/%s.so",
-                         PACKAGE_BUILD_DIR, type, name);
+        bytes = snprintf(path, sizeof(path), "%s/modules/%s/%s.%s",
+                         PACKAGE_BUILD_DIR, type, name, extension);
      }
    else
      {
-        bytes = snprintf(path, sizeof(path), "%s/war2edit/%s/%s/%s.so",
-                         elm_app_lib_dir_get(), type, PACKAGE_VERSION, name);
+        bytes = snprintf(path, sizeof(path), "%s/war2edit/%s/%s/%s.%s",
+                         elm_app_lib_dir_get(), type, PACKAGE_VERSION, name, extension);
      }
    path[sizeof(path) - 1] = '\0';
 

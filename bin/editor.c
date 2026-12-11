@@ -219,7 +219,6 @@ _text_get_cb(void        *data,
    Editor *ed;
    const Cell *c;
    char buf[256];
-   int bytes;
    Pud_Unit u;
 
    ed = evas_object_data_get(obj, "editor");
@@ -227,9 +226,9 @@ _text_get_cb(void        *data,
 
    cell_unit_get(c, d->type, &u, NULL);
 
-   bytes = snprintf(buf, sizeof(buf), "%s", pud_unit_to_string(u, PUD_TRUE));
+   snprintf(buf, sizeof(buf), "%s", pud_unit_to_string(u, PUD_TRUE));
    buf[sizeof(buf) - 1] = '\0';
-   return strndup(buf, bytes);
+   return strdup(buf);
 }
 
 static char *
@@ -238,21 +237,20 @@ _text_group_get_cb(void        *data,
                    const char  *part EINA_UNUSED)
 {
    char buf[256];
-   int bytes;
    const int player = (int)((uintptr_t)data);
 
    if (player < 8)
      {
-        bytes = snprintf(buf, sizeof(buf), "Player %i (%s)",
+        snprintf(buf, sizeof(buf), "Player %i (%s)",
                          player + 1, pud_color_to_string(player));
      }
    else
      {
-        bytes = snprintf(buf, sizeof(buf), "Neutral");
+        snprintf(buf, sizeof(buf), "Neutral");
      }
    buf[sizeof(buf) - 1] = '\0';
 
-   return strndup(buf, bytes);;
+   return strdup(buf);;
 }
 
 static Evas_Object *

@@ -230,7 +230,7 @@ _generator_func(Editor *ed,
    while (1)
      {
         for (l = 0; l < EINA_C_ARRAY_LENGTH(ctor); l++)
-          ctor[l].limit = drand48();
+          ctor[l].limit = (double)rand() / ((double)RAND_MAX + 1.0);
 
         for (k = 0, l = 0; l < EINA_C_ARRAY_LENGTH(ctor) - 1; l++)
           {

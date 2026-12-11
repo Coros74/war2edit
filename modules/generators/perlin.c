@@ -115,6 +115,9 @@ perlin_shutdown(void)
  *                              External Symbols                              *
  *============================================================================*/
 
+#ifdef _WIN32
+__declspec(dllexport)
+#endif
 extern float *
 generator(unsigned int width,
           unsigned int height,

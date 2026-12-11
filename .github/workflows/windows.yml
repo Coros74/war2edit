@@ -1,0 +1,90 @@
+name: Windows portable x64
+on:
+  push:
+    branches: ["fix/windows", master]
+    paths:
+      - 'bin/**'
+      - 'modules/**'
+      - 'tests/**'
+      - 'data/**'
+      - 'scripts/package-windows.sh'
+      - 'CMakeLists.txt'
+      - '.github/workflows/windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: msys2 {0}
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-efl
+            mingw-w64-ucrt-x86_64-cairo
+            mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-xz
+      - name: Build pinned war2tools
+        run: |
+          set -euo pipefail
+          git clone https://github.com/war2/war2tools.git /tmp/war2tools
+          git -C /tmp/war2tools checkout --detach f782a6614d240547f029728a2d4bbb306768e804
+          prefix="$(cygpath -m "$MINGW_PREFIX")"
+          cmake -S /tmp/war2tools -B /tmp/war2tools/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_STANDARD=99 -DCMAKE_C_FLAGS=-fcommon -DBUILD_TOOLS=OFF -DBUILD_PUD_UTIL=OFF
+          cmake --build /tmp/war2tools/build --parallel
+          cmake --install /tmp/war2tools/build
+          for lib in pud war2; do
+            if [[ ! -f "$MINGW_PREFIX/lib/lib$lib.dll.a" && -f "$MINGW_PREFIX/lib/liblib$lib.dll.a" ]]; then cp "$MINGW_PREFIX/lib/liblib$lib.dll.a" "$MINGW_PREFIX/lib/lib$lib.dll.a"; fi
+          done
+          pkg-config --cflags --libs pud war2
+      - name: Build and package
+        run: |
+          set -euo pipefail
+          prefix="$(cygpath -m "$MINGW_PREFIX")"
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_FLAGS=-fcommon -DWAR2EDIT_BUILD_TESTS=ON
+          cmake --build build --parallel
+          mkdir -p dist/War2Edit
+          cmake --install build --prefix "$(cygpath -m "$PWD/dist/War2Edit")"
+          bash scripts/package-windows.sh "$PWD/dist/War2Edit"
+      - name: Test relocated Windows bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = Join-Path $env:RUNNER_TEMP 'War2Edit Portable Test'
+          Copy-Item dist/War2Edit $portable -Recurse
+          $env:PATH = "$portable\bin;$env:SystemRoot\System32;$env:SystemRoot"
+          $env:WAR2EDIT_PREFIX = $portable
+          $env:ELM_ENGINE = 'software_gdi'
+          $env:ELM_SCALE = '1'
+          $env:WAR2EDIT_REGRESSION_DIR = ($env:RUNNER_TEMP -replace '\\','/') + '/war2edit-regression'
+          New-Item -ItemType Directory -Force $env:WAR2EDIT_REGRESSION_DIR | Out-Null
+          $exe = Join-Path $portable 'bin\war2edit.exe'
+          $p = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\war2edit-stdout.log" -RedirectStandardError "$env:RUNNER_TEMP\war2edit-stderr.log"
+          if (!$p.WaitForExit(180000)) { $p.Kill(); throw 'Windows regression runner timed out' }
+          Get-Content "$env:RUNNER_TEMP\war2edit-stdout.log"
+          Get-Content "$env:RUNNER_TEMP\war2edit-stderr.log"
+          if ($p.ExitCode -ne 0) { throw "Windows regression runner failed: $($p.ExitCode)" }
+      - name: Upload portable Windows artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: War2Edit-Windows-x64-portable
+          path: dist/War2Edit/
+          if-no-files-found: error
+          retention-days: 14

@@ -67,16 +67,15 @@ static Eina_Bool
 _edje_get(const char *theme)
 {
    char path[PATH_MAX];
-   int len;
 
    if (!theme) theme = "default";
 
-   len = snprintf(path, sizeof(path), "%s/themes/%s.edj",
+   snprintf(path, sizeof(path), "%s/themes/%s.edj",
                   main_in_tree_is() ? BUILD_DATA_DIR : elm_app_data_dir_get(),
                   theme);
    path[sizeof(path) - 1] = '\0';
 
-   _edje_file =  strndup(path, len);
+   _edje_file =  strdup(path);
 
    return (_edje_file == NULL) ? EINA_FALSE : EINA_TRUE;
 }

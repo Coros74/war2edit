@@ -5,6 +5,9 @@
 #include <sys/stat.h>
 #include <strings.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <ctype.h>
+#endif
 
 #define PICKER_KEY "war2edit-file-picker"
 
@@ -60,17 +63,83 @@ _join(const char *dir, const char *name)
    return result;
 }
 
+#ifdef _WIN32
+/* Accept both native Windows separators and paths entered with forward slashes. */
+static void
+_normalize_slashes(char *path)
+{
+   if (path)
+     for (; *path; ++path)
+       if (*path == '\\') *path = '/';
+}
+
+static char *
+_windows_absolute(const char *path)
+{
+   char *absolute = _fullpath(NULL, path, 0);
+   _normalize_slashes(absolute);
+   return absolute;
+}
+
+/* MinGW provides readdir but not all POSIX scandir implementations. */
+static int
+_entry_compare(const void *a, const void *b)
+{
+   const struct dirent *const *ea = a, *const *eb = b;
+   return strcasecmp((*ea)->d_name, (*eb)->d_name);
+}
+
+static int
+_windows_scandir(const char *path, struct dirent ***result)
+{
+   DIR *dir = opendir(path);
+   struct dirent **entries = NULL, *entry;
+   int count = 0;
+   if (!dir) return -1;
+   while ((entry = readdir(dir)))
+     {
+        struct dirent *copy = malloc(sizeof(*copy));
+        struct dirent **next;
+        if (!copy) goto error;
+        next = realloc(entries, (count + 1) * sizeof(*entries));
+        if (!next) { free(copy); goto error; }
+        entries = next;
+        memcpy(copy, entry, sizeof(*copy));
+        entries[count++] = copy;
+     }
+   closedir(dir);
+   if (count > 1) qsort(entries, count, sizeof(*entries), _entry_compare);
+   *result = entries;
+   return count;
+error:
+   closedir(dir);
+   while (count) free(entries[--count]);
+   free(entries);
+   return -1;
+}
+#endif
+
 static char *
 _resolve(Picker *p, const char *path)
 {
    if (!path || !path[0]) return NULL;
+#ifdef _WIN32
+   if (path[0] == '/' || path[0] == '\\' ||
+       (isalpha((unsigned char)path[0]) && path[1] == ':'))
+     return _windows_absolute(path);
+#else
    if (path[0] == '/') return strdup(path);
+#endif
    if (path[0] == '~' && (!path[1] || path[1] == '/'))
      {
         const char *home = eina_environment_home_get();
         if (home) return path[1] ? _join(home, path + 2) : strdup(home);
      }
-   return _join(p->directory ? p->directory : "/", path);
+   char *joined = _join(p->directory ? p->directory : "/", path);
+#ifdef _WIN32
+   _normalize_slashes(joined);
+#endif
+   return joined;
 }
 
 static void
@@ -135,10 +204,18 @@ _browse(Picker *p, const char *path)
    char *resolved = _resolve(p, path), *absolute;
    int count, i, pass;
    if (!resolved) { _status(p, "Enter a directory path."); return; }
+#ifdef _WIN32
+   absolute = _windows_absolute(resolved);
+#else
    absolute = realpath(resolved, NULL);
+#endif
    free(resolved);
    if (!absolute) { _status(p, "Directory does not exist or is inaccessible."); return; }
+#ifdef _WIN32
+   count = _windows_scandir(absolute, &entries);
+#else
    count = scandir(absolute, &entries, NULL, alphasort);
+#endif
    if (count < 0)
      {
         free(absolute);

@@ -27,4 +27,5 @@ set_target_properties(perlin PROPERTIES PREFIX "")
 install(
    TARGETS perlin
    LIBRARY DESTINATION lib/${PROJECT_NAME}/generators/${PROJECT_VERSION}
+   RUNTIME DESTINATION lib/${PROJECT_NAME}/generators/${PROJECT_VERSION}
 )
