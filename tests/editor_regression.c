@@ -272,8 +272,12 @@ new_map_dialog_regression(Editor *ed)
    evas_object_geometry_get(create, &x, &y, &bw, &bh);
    fprintf(stderr, "New Map modal %dx%d, Create button %d,%d %dx%d\n",
            w,h,x,y,bw,bh);
-   REQUIRE(evas_object_visible_get(ed->inwin) && elm_win_modal_get(ed->inwin) &&
-           w >= 400 && h >= 300);
+   REQUIRE(evas_object_visible_get(ed->inwin) && w >= 400 && h >= 300);
+#ifdef _WIN32
+   REQUIRE(elm_object_disabled_get(ed->lay));
+#else
+   REQUIRE(elm_win_modal_get(ed->inwin));
+#endif
    REQUIRE(evas_object_visible_get(create) && x >= 0 && y >= 0 &&
            bw >= 24 && bh >= 24 && x+bw <= w && y+bh <= h);
    /* Confirm the Create button is the top hit target. Xvfb can reject
@@ -294,6 +298,9 @@ new_map_dialog_regression(Editor *ed)
    evas_object_smart_callback_call(create, "clicked", NULL);
    toolbar_pump();
    REQUIRE(!ed->mainconfig && !ed->inwin);
+#ifdef _WIN32
+   REQUIRE(!elm_object_disabled_get(ed->lay));
+#endif
    return EXIT_SUCCESS;
 }
 
@@ -470,6 +477,7 @@ editor_regression_run(const char *dir)
    filepicker_test_submit(fs, output);
    REQUIRE(editors_count() == count + 1);
    fprintf(stderr, "PASS: Open accepts a typed absolute path\n");
+   fprintf(stderr, "Testing initial New Map startup\n");
    Editor *fresh = editor_new(NULL, 0);
    REQUIRE(fresh && corner_tiles_rendered(fresh));
    REQUIRE(new_map_dialog_regression(fresh) == EXIT_SUCCESS);

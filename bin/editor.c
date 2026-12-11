@@ -106,6 +106,7 @@ _handler_key_cb(void *data EINA_UNUSED,
    Ecore_Event_Key *const ev = info;
    Editor *const ed = editor_focused_get();
    const Eina_Bool ctrl = _modifier_only_is(ev->modifiers, ECORE_EVENT_MODIFIER_CTRL);
+   if (!ed || ed->inwin) return ECORE_CALLBACK_PASS_ON;
 
    if (!strcmp(ev->keyname, "Escape"))
      {
@@ -1516,7 +1517,14 @@ Evas_Object *
 editor_inwin_add(Editor *ed)
 {
    if (ed->inwin) editor_inwin_dismiss(ed);
+#ifdef _WIN32
+   /* The GDI backend can deadlock managing a native transient modal. Use
+    * the same independent window type as the working file picker and block
+    * the owning editor until the dialog is dismissed. */
+   ed->inwin = elm_win_util_standard_add("war2edit-dialog", ed->mainconfig ? "New Map" : "War2Edit");
+#else
    ed->inwin = elm_win_add(ed->win, "war2edit-dialog", ELM_WIN_DIALOG_BASIC);
+#endif
    if (!ed->inwin)
      {
         CRI("Failed to create modal dialog");
@@ -1524,7 +1532,11 @@ editor_inwin_add(Editor *ed)
      }
    elm_win_title_set(ed->inwin, ed->mainconfig ? "New Map" : "War2Edit");
    elm_win_autodel_set(ed->inwin, EINA_FALSE);
+#ifdef _WIN32
+   elm_object_disabled_set(ed->lay, EINA_TRUE);
+#else
    elm_win_modal_set(ed->inwin, EINA_TRUE);
+#endif
    evas_object_smart_callback_add(ed->inwin, "delete,request", _dialog_close_cb, ed);
    evas_object_event_callback_add(ed->inwin, EVAS_CALLBACK_RESIZE, _dialog_resize_cb, NULL);
    Evas_Object *bg = elm_bg_add(ed->inwin);
@@ -1613,6 +1625,9 @@ editor_inwin_dismiss(Editor *ed)
    Evas_Object *dialog = ed->inwin;
    ed->inwin = NULL;
    if (dialog) evas_object_del(dialog);
+#ifdef _WIN32
+   if (dialog && ed->lay) elm_object_disabled_set(ed->lay, EINA_FALSE);
+#endif
 }
 
 void

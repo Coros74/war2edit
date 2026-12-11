@@ -90,6 +90,7 @@ jobs:
           # Remove the build machine's original runtime resources from search paths.
           $msys = Join-Path $env:RUNNER_TEMP 'msys64/ucrt64'
           $hidden = @()
+          $timedOut = $false
           try {
             foreach ($dir in 'lib','share') {
               $source = Join-Path $msys $dir
@@ -99,12 +100,22 @@ jobs:
               }
             }
             $p = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\war2edit-stdout.log" -RedirectStandardError "$env:RUNNER_TEMP\war2edit-stderr.log"
-            if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Windows regression runner timed out' }
+            if (!$p.WaitForExit(45000)) {
+              $timedOut = $true
+              $gdb = Join-Path $msys 'bin/gdb.exe'
+              if (Test-Path $gdb) {
+                $debugger = Start-Process $gdb -ArgumentList @('-q','-batch','-p',"$($p.Id)",'-ex','"thread apply all bt"') -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/gdb-stack.log" -RedirectStandardError "$env:RUNNER_TEMP/gdb-error.log"
+                if (!$debugger.WaitForExit(15000)) { $debugger.Kill() }
+                Get-Content "$env:RUNNER_TEMP/gdb-stack.log", "$env:RUNNER_TEMP/gdb-error.log"
+              }
+              if (!$p.HasExited) { $p.Kill() }
+            }
           } finally {
             foreach ($dir in $hidden) { Rename-Item (Join-Path $msys "$dir-disabled") $dir }
           }
           Get-Content "$env:RUNNER_TEMP\war2edit-stdout.log"
           Get-Content "$env:RUNNER_TEMP\war2edit-stderr.log"
+          if ($timedOut) { throw "Windows regression runner timed out" }
           if ($p.ExitCode -ne 0) {
             # Capture a useful stack trace on real native Windows crashes.
             $env:WAR2EDIT_REGRESSION_DIR += '-debug'
@@ -116,7 +127,7 @@ jobs:
             throw "Windows regression runner failed: $($p.ExitCode)"
           }
       - name: Upload portable Windows artifact
-        if: steps.bundle.outcome == 'success'
+        if: always() && steps.bundle.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: War2Edit-Windows-x64-portable
