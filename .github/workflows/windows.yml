@@ -144,6 +144,9 @@ jobs:
             $gui = Get-Process -Name war2edit -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $expected } | Select-Object -First 1
           }
           if (!$gui) { throw 'Launcher did not start the real editor' }
+          # Get-Process returns a process by ID; open/cache its handle before
+          # it exits so .NET can retrieve the actual exit code afterward.
+          $null = $gui.Handle
           try {
             for ($i=0; $i -lt 40; $i++) {
               Start-Sleep -Milliseconds 500
