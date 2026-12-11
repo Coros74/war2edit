@@ -123,13 +123,22 @@ toolbar_regression(Editor *ed)
    Evas_Object *command_row = elm_object_content_get(command_scroll);
    Eina_List *children = elm_box_children_get(command_row), *l;
    Evas_Object *child;
-   int previous_right = -1;
+   int previous_right = -1, caption_center = -1;
    EINA_LIST_FOREACH(children, l, child)
      {
         evas_object_geometry_get(child, &x, &y, &w, &h);
         fprintf(stderr, "Command row child %s %d,%d %dx%d\n", evas_object_type_get(child), x,y,w,h);
         REQUIRE(w > 0 && h > 0 && x >= previous_right && y >= 0 && y+h <= 43);
         previous_right = x+w;
+        if (!strcmp(evas_object_type_get(child), "elm_label"))
+          caption_center = y + h/2;
+        else if (!strcmp(evas_object_type_get(child), "elm_toolbar"))
+          {
+             Evas_Object *view = elm_toolbar_item_object_get(elm_toolbar_first_item_get(child));
+             int by, bh;
+             evas_object_geometry_get(view, NULL, &by, NULL, &bh);
+             REQUIRE(caption_center >= 0 && abs(caption_center - (by + bh/2)) <= 3);
+          }
      }
    eina_list_free(children);
    fprintf(stderr, "Toolbar geometry and icons verified; testing commands\n");

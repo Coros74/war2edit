@@ -228,8 +228,10 @@ toolbar_group_add(Editor *ed, Evas_Object *row, Eina_Bool selection)
    evas_object_smart_callback_add(bar, "item,focused", _toolbar_visual_sync, NULL);
    evas_object_smart_callback_add(bar, "item,unfocused", _toolbar_visual_sync, NULL);
    evas_object_smart_callback_add(bar, "selected", _toolbar_visual_sync, NULL);
-   evas_object_size_hint_weight_set(bar, 0.0, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(bar, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   /* Center the toolbar at its natural height, matching the headings.
+    * A stretched toolbar still places its items at its top edge. */
+   evas_object_size_hint_weight_set(bar, 0.0, 0.0);
+   evas_object_size_hint_align_set(bar, EVAS_HINT_FILL, 0.5);
    elm_box_pack_end(row, bar);
    evas_object_show(bar);
    return bar;
