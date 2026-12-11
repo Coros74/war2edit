@@ -153,9 +153,6 @@ mainconfig_show(Editor *ed)
    elm_box_horizontal_set(box, EINA_FALSE);
    evas_object_show(box);
 
-   /* Show inwin */
-   editor_inwin_set(ed, box, "minimal", NULL, NULL, NULL, NULL);
-
    /* Box to hold map and menus */
    b2 = elm_box_add(box);
    elm_box_horizontal_set(b2, EINA_TRUE);
@@ -213,6 +210,8 @@ mainconfig_show(Editor *ed)
         evas_object_size_hint_align_set(o, EVAS_HINT_FILL, EVAS_HINT_FILL);
         evas_object_smart_callback_add(o, "clicked", ctor[i].cb, ed);
         elm_object_text_set(o, ctor[i].label);
+        if (i == 2) evas_object_name_set(o, "war2edit.newmap.create");
+        if (i == 1) evas_object_name_set(o, "war2edit.newmap.open");
         if (ctor[i].icon)
           {
              ic = elm_icon_add(o);
@@ -224,6 +223,8 @@ mainconfig_show(Editor *ed)
      }
 
    elm_box_pack_end(b3, bb);
+   /* The entire dialog must exist before activation and modal sizing. */
+   editor_inwin_set(ed, box, "minimal", NULL, NULL, NULL, NULL);
    editor_partial_load(ed);
 }
 

@@ -83,11 +83,11 @@ collections {
          swallow { "war2edit.main.contents";
             desc { "default";
                align: 0.0 0.0;
-               rel1.offset: 0 166;
+               rel1.offset: 0 120;
             }
             desc { "terrain_hidden";
                inherit: "default";
-               rel1.offset: 0 52;
+               rel1.offset: 0 40;
             }
          }
 
@@ -107,28 +107,28 @@ collections {
 
          /* A dedicated three-row toolbar, not an overlay on the map. */
          external { "toolbar_bg"; source: "elm/bg";
-            desc { "default"; rel2.relative: 1.0 0.0; rel2.offset: -1 165; }
-            desc { "terrain_hidden"; inherit: "default"; rel2.offset: -1 51; }
+            desc { "default"; rel2.relative: 1.0 0.0; rel2.offset: -1 119; }
+            desc { "terrain_hidden"; inherit: "default"; rel2.offset: -1 39; }
          }
          swallow { "war2edit.toolbar.commands";
             desc { "default";
                rel2.relative: 1.0 0.0;
-               rel2.offset: -1 51;
+               rel2.offset: -1 39;
             }
          }
          swallow { "war2edit.toolbar.actions";
             desc { "default";
-               rel1.offset: 0 52;
+               rel1.offset: 0 40;
                rel2.relative: 1.0 0.0;
-               rel2.offset: -1 111;
+               rel2.offset: -1 79;
             }
             desc { "terrain_hidden"; inherit: "default"; visible: 0; }
          }
          swallow { "war2edit.toolbar.options";
             desc { "default";
-               rel1.offset: 0 112;
+               rel1.offset: 0 80;
                rel2.relative: 1.0 0.0;
-               rel2.offset: -1 165;
+               rel2.offset: -1 119;
             }
             desc { "terrain_hidden"; inherit: "default"; visible: 0; }
          }

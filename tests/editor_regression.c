@@ -80,59 +80,62 @@ toolbar_regression(Editor *ed)
    fprintf(stderr, "Toolbar map part geometry %d,%d %dx%d\n", x,y,w,h);
    edje_object_part_geometry_get(ed->edje, "war2edit.toolbar.commands", &x,&y,&w,&h);
    fprintf(stderr, "Toolbar commands part geometry %d,%d %dx%d\n", x,y,w,h);
-   REQUIRE(map_y >= 160 && map_h > 100);
+   REQUIRE(map_y >= 116 && map_y <= 124 && map_h > 100);
    for (unsigned int i = 0; i < EINA_C_ARRAY_LENGTH(command_names); ++i)
      {
         char name[80];
         snprintf(name, sizeof(name), "war2edit.command.%s", command_names[i]);
         Evas_Object *button = evas_object_name_find(canvas, name);
-        REQUIRE(button && elm_object_text_get(button) && *elm_object_text_get(button));
+        REQUIRE(button);
+        Elm_Object_Item *item = evas_object_data_get(button, "command_item");
+        REQUIRE(item && elm_object_item_text_get(item) && *elm_object_item_text_get(item));
         evas_object_geometry_get(button, &x, &y, &w, &h);
         fprintf(stderr, "Toolbar button %s geometry %d,%d %dx%d\n", command_names[i], x,y,w,h);
-        REQUIRE(w >= 60 && h >= 35 && y >= 0 && y + h <= map_y);
+        REQUIRE(w >= 30 && h >= 26 && y >= 0 && y + h <= map_y);
+        if (i == EINA_C_ARRAY_LENGTH(command_names)-1)
+          REQUIRE(x+w < 1120);
      }
    for (int group = 0; group < 4; ++group)
      {
         Evas_Object *seg = ed->segs[group];
-        REQUIRE(elm_segment_control_item_count_get(seg) == counts[group]);
+        REQUIRE(elm_toolbar_items_count(seg) == counts[group]);
         evas_object_geometry_get(seg, &x, &y, &w, &h);
         fprintf(stderr, "Toolbar group %d geometry %d,%d %dx%d\n", group,x,y,w,h);
-        REQUIRE(w >= counts[group] * 75 && h >= 36 && y >= 0 && y + h <= map_y);
+        REQUIRE(w >= counts[group] * 32 && w <= counts[group] * 100 &&
+                h >= 26 && y >= 0 && y + h <= map_y);
         for (int i = 0; i < counts[group]; ++i)
           {
-             const char *label = elm_segment_control_item_label_get(seg, i);
-             REQUIRE(label && *label && elm_segment_control_item_icon_get(seg, i));
+             Elm_Object_Item *item = toolbar_item_at(seg, i);
+             const char *label = elm_object_item_text_get(item);
+             REQUIRE(label && *label && elm_toolbar_item_icon_object_get(item));
           }
      }
    /* Open the real file-picker through the new command button. */
    Evas_Object *open = evas_object_name_find(canvas, "war2edit.command.open");
-   evas_object_smart_callback_call(open, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(open, "command_item"), EINA_TRUE);
    REQUIRE(ed->fs != NULL);
    editor_file_selector_close(ed);
 
    /* Terrain actions retain their original selection and disabled states. */
    toolbar_actions_selected_set(ed, 1, EINA_TRUE);
-   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_WATER);
-   REQUIRE(elm_object_item_disabled_get(elm_segment_control_item_get(ed->segs[1], 2)));
+   REQUIRE(elm_object_item_disabled_get(toolbar_item_at(ed->segs[1], 2)));
    toolbar_actions_selected_set(ed, 6, EINA_TRUE);
-   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_HUMAN_WALLS);
    REQUIRE(elm_object_disabled_get(ed->segs[2]));
    toolbar_actions_selected_set(ed, 0, EINA_TRUE);
-   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
    REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_SELECTION);
 
    /* The toolbar must reserve map space and collapse without shifting cursor
     * coordinates relative to the visible map. */
    Evas_Object *terrain = evas_object_name_find(canvas, "war2edit.command.terrain");
-   evas_object_smart_callback_call(terrain, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(terrain, "command_item"), EINA_TRUE);
    toolbar_pump();
    evas_object_geometry_get(ed->scroller, NULL, &y, NULL, &h);
    fprintf(stderr, "Toolbar collapsed %d, map y=%d h=%d (was y=%d h=%d) state=%s\n",
            ed->toolbar_hidden, y,h,map_y,map_h,edje_object_part_state_get(ed->edje, "war2edit.main.contents", NULL));
-   REQUIRE(ed->toolbar_hidden && y < map_y - 80 && h > map_h);
-   evas_object_smart_callback_call(terrain, "clicked", NULL);
+   REQUIRE(ed->toolbar_hidden && y <= map_y - 76 && h > map_h);
+   elm_toolbar_item_selected_set(evas_object_data_get(terrain, "command_item"), EINA_TRUE);
    toolbar_pump();
    evas_object_geometry_get(ed->scroller, &x, &y, NULL, NULL);
    fprintf(stderr, "Toolbar expanded %d, map y=%d (was %d)\n", !ed->toolbar_hidden,y,map_y);
@@ -147,20 +150,47 @@ toolbar_regression(Editor *ed)
    REQUIRE(w + layout_x == x + 64 - scroll_x && h + layout_y == y + 96 - scroll_y);
 
    Evas_Object *minimap = evas_object_name_find(canvas, "war2edit.command.minimap");
-   evas_object_smart_callback_call(minimap, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(minimap, "command_item"), EINA_TRUE);
    toolbar_pump();
    REQUIRE(ed->minimap_hidden && !evas_object_visible_get(ed->minimap.rect));
-   evas_object_smart_callback_call(minimap, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(minimap, "command_item"), EINA_TRUE);
    toolbar_pump();
    REQUIRE(!ed->minimap_hidden && evas_object_visible_get(ed->minimap.rect));
    Evas_Object *list = evas_object_name_find(canvas, "war2edit.command.unitlist");
-   evas_object_smart_callback_call(list, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(list, "command_item"), EINA_TRUE);
    toolbar_pump();
    REQUIRE(ed->unit_list_visible);
-   evas_object_smart_callback_call(list, "clicked", NULL);
+   elm_toolbar_item_selected_set(evas_object_data_get(list, "command_item"), EINA_TRUE);
    toolbar_pump();
    REQUIRE(!ed->unit_list_visible);
    fprintf(stderr, "PASS: labeled toolbar geometry, commands, brush states, view toggles, and cursor alignment\n");
+   return EXIT_SUCCESS;
+}
+
+static int
+new_map_dialog_regression(Editor *ed)
+{
+   REQUIRE(ed && ed->mainconfig && ed->inwin);
+   Evas *canvas = evas_object_evas_get(ed->win);
+   Evas_Object *create = evas_object_name_find(canvas, "war2edit.newmap.create");
+   int w, h, iw, ih, x, y, bw, bh;
+   toolbar_pump();
+   evas_object_geometry_get(ed->win, NULL, NULL, &w, &h);
+   evas_object_geometry_get(ed->inwin, NULL, NULL, &iw, &ih);
+   REQUIRE(create != NULL);
+   evas_object_geometry_get(create, &x, &y, &bw, &bh);
+   fprintf(stderr, "New Map modal %dx%d on window %dx%d, Create button %d,%d %dx%d\n",
+           iw,ih,w,h,x,y,bw,bh);
+   REQUIRE(evas_object_visible_get(ed->inwin) && iw == w && ih == h);
+   REQUIRE(evas_object_visible_get(create) && x >= 0 && y >= 0 &&
+           bw >= 24 && bh >= 24 && x+bw <= w && y+bh <= h);
+   /* Prove the new map dialog is not hidden behind the editor. */
+   evas_event_feed_mouse_in(canvas, 0, NULL);
+   evas_event_feed_mouse_move(canvas, x+bw/2, y+bh/2, 0, NULL);
+   evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
+   evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, 1, NULL);
+   toolbar_pump();
+   REQUIRE(!ed->mainconfig && !ed->inwin);
    return EXIT_SUCCESS;
 }
 
@@ -339,6 +369,16 @@ editor_regression_run(const char *dir)
    fprintf(stderr, "PASS: Open accepts a typed absolute path\n");
    Editor *fresh = editor_new(NULL, 0);
    REQUIRE(fresh && corner_tiles_rendered(fresh));
+   REQUIRE(new_map_dialog_regression(fresh) == EXIT_SUCCESS);
+   /* The New command must create another editor with a working modal. */
+   unsigned int before_new = editors_count();
+   Evas_Object *new_button = evas_object_name_find(evas_object_evas_get(fresh->win),
+                                                    "war2edit.command.new");
+   REQUIRE(new_button);
+   elm_toolbar_item_selected_set(evas_object_data_get(new_button, "command_item"), EINA_TRUE);
+   REQUIRE(editors_count() == before_new + 1);
+   REQUIRE(new_map_dialog_regression(editor_test_latest_get()) == EXIT_SUCCESS);
+   fprintf(stderr, "PASS: startup and toolbar New Map dialogs are visible and clickable\n");
    fprintf(stderr, "PASS: new map renders without mouse input\n");
    return EXIT_SUCCESS;
 }

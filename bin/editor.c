@@ -374,6 +374,7 @@ editor_free(Editor *ed)
    EINA_SAFETY_ON_NULL_RETURN(ed);
 
    editor_file_selector_close(ed);
+   if (ed->inwin) editor_inwin_dismiss(ed);
    _editors = eina_list_remove(_editors, ed);
    cell_matrix_free(ed->cells);
    pud_close(ed->pud);
@@ -536,10 +537,13 @@ typedef enum
 } Command;
 
 static void
-_toolbar_command_cb(void *data, Evas_Object *button, void *event EINA_UNUSED)
+_toolbar_command_cb(void *data, Evas_Object *bar, void *event)
 {
-   Editor *ed = data;
-   Command command = (Command)(intptr_t)evas_object_data_get(button, "command");
+   Editor *ed = evas_object_data_get(bar, "editor");
+   Elm_Object_Item *item = event;
+   Evas_Object *button = elm_toolbar_item_object_get(item);
+   Command command = (Command)(intptr_t)data;
+   if (ed->inwin || !ed->pud) return;
    switch (command)
      {
       case CMD_NEW: _cmd_new(ed); break;
@@ -555,7 +559,7 @@ _toolbar_command_cb(void *data, Evas_Object *button, void *event EINA_UNUSED)
         ed->toolbar_hidden = !ed->toolbar_hidden;
         edje_object_signal_emit(ed->edje, ed->toolbar_hidden ?
                                "war2edit,terrain,hide" : "war2edit,terrain,show", "war2edit");
-        elm_object_text_set(button, ed->toolbar_hidden ? "Show terrain" : "Hide terrain");
+        elm_object_item_text_set(item, ed->toolbar_hidden ? "Show terrain" : "Hide terrain");
         edje_object_message_signal_process(ed->edje);
         edje_object_calc_force(ed->edje);
         evas_smart_objects_calculate(evas_object_evas_get(ed->win));
@@ -579,64 +583,55 @@ _toolbar_command_cb(void *data, Evas_Object *button, void *event EINA_UNUSED)
 }
 
 static Evas_Object *
-_command_button(Editor *ed, Evas_Object *row, Command command,
+_command_button(Evas_Object *bar, Command command,
                 const char *name, const char *label, const char *icon,
                 const char *tooltip)
 {
-   Evas_Object *button = elm_button_add(row), *ic = elm_icon_add(button);
-   Eina_Bool loaded;
-   if (strstr(icon, ".png"))
+   Eina_Bool file_icon = strstr(icon, ".png") != NULL;
+   Elm_Object_Item *item = elm_toolbar_item_append(bar, file_icon ? NULL : icon,
+                              label, _toolbar_command_cb, (void *)(intptr_t)command);
+   if (file_icon)
      {
         char path[PATH_MAX];
         snprintf(path, sizeof(path), "%s/images/%s", elm_app_data_dir_get(), icon);
-        loaded = elm_image_file_set(ic, path, NULL);
+        elm_toolbar_item_icon_file_set(item, path, NULL);
      }
-   else loaded = elm_icon_standard_set(ic, icon);
-   if (loaded)
-     {
-        evas_object_size_hint_min_set(ic, 24, 24);
-        elm_image_resizable_set(ic, EINA_TRUE, EINA_TRUE);
-        elm_object_part_content_set(button, "icon", ic);
-        evas_object_show(ic);
-     }
-   else evas_object_del(ic);
-   evas_object_name_set(button, name);
-   elm_object_text_set(button, label);
-   elm_object_tooltip_text_set(button, tooltip);
-   evas_object_size_hint_min_set(button, 68, 40);
-   evas_object_size_hint_weight_set(button, 0.0, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(button, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   evas_object_data_set(button, "command", (void *)(intptr_t)command);
-   evas_object_smart_callback_add(button, "clicked", _toolbar_command_cb, ed);
-   elm_box_pack_end(row, button);
-   evas_object_show(button);
-   return button;
+   elm_object_item_tooltip_text_set(item, tooltip);
+   Evas_Object *view = elm_toolbar_item_object_get(item);
+   evas_object_name_set(view, name);
+   evas_object_data_set(view, "command_item", item);
+   return view;
 }
 
 static void
 _command_toolbar_add(Editor *ed)
 {
    Evas_Object *row = toolbar_row_add(ed, "war2edit.toolbar.commands");
+   Evas_Object *bar;
+#define GROUP(label_) \
+   do { toolbar_heading_add(row, "<b>" label_ "</b>"); \
+        bar = toolbar_group_add(ed, row, EINA_FALSE); } while (0)
 #define BUTTON(id_, name_, label_, icon_, tip_) \
-   _command_button(ed, row, id_, "war2edit.command." name_, label_, icon_, tip_)
-   toolbar_heading_add(row, "<b>File</b>");
+   _command_button(bar, id_, "war2edit.command." name_, label_, icon_, tip_)
+   GROUP("File");
    BUTTON(CMD_NEW, "new", "New", "document-new", "Create a new map (Ctrl+N)");
    BUTTON(CMD_OPEN, "open", "Open", "document-open", "Open a PUD map (Ctrl+O)");
    BUTTON(CMD_SAVE, "save", "Save", "document-save", "Save the current map (Ctrl+S)");
    BUTTON(CMD_SAVE_AS, "saveas", "Save As", "document-save-as", "Save a copy under a new name (Ctrl+Shift+S)");
-   toolbar_heading_add(row, "<b>Edit</b>");
+   GROUP("Edit");
    BUTTON(CMD_UNDO, "undo", "Undo", "edit-undo", "Undo the last edit (Ctrl+Z)");
    BUTTON(CMD_REDO, "redo", "Redo", "edit-redo", "Redo the last edit (Ctrl+Shift+Z)");
-   toolbar_heading_add(row, "<b>Map</b>");
+   GROUP("Map");
    BUTTON(CMD_PROPERTIES, "properties", "Properties", "document-properties", "Edit map, player, unit and starting settings");
    ed->unitsmenu_btn = BUTTON(CMD_UNITS, "units", "Units", "units.png", "Choose a unit or building to place");
    ed->playersmenu_btn = BUTTON(CMD_PLAYERS, "players", "Players", "players.png", "Choose the active player");
-   toolbar_heading_add(row, "<b>View</b>");
+   GROUP("View");
    ed->tileselector = BUTTON(CMD_TERRAIN, "terrain", "Hide terrain", "tools.png", "Show or hide terrain and brush controls");
    BUTTON(CMD_MINIMAP, "minimap", "Minimap", "window-new", "Show or hide the minimap");
    BUTTON(CMD_UNIT_LIST, "unitlist", "Unit list", "view-list-compact", "Show or hide the map unit list");
    BUTTON(CMD_ABOUT, "about", "About", "help-about", "Show War2Edit version and credits");
 #undef BUTTON
+#undef GROUP
 }
 
 /* The native layout must follow the actual window dimensions, including
@@ -652,6 +647,12 @@ _editor_layout_resize_cb(void *data, Evas *evas EINA_UNUSED,
      {
         evas_object_move(ed->lay, 0, 0);
         evas_object_resize(ed->lay, w, h);
+        if (ed->inwin)
+          {
+             evas_object_move(ed->inwin, 0, 0);
+             evas_object_resize(ed->inwin, w, h);
+             evas_object_raise(ed->inwin);
+          }
      }
 }
 
@@ -1352,6 +1353,14 @@ editors_count(void)
    return eina_list_count(_editors);
 }
 
+#ifdef WAR2EDIT_BUILD_TESTS
+Editor *
+editor_test_latest_get(void)
+{
+   return eina_list_data_get(eina_list_last(_editors));
+}
+#endif
+
 static void
 _free_surf_cb(void        *data,
          Evas        *e    EINA_UNUSED,
@@ -1470,9 +1479,16 @@ _inwin_close_cb(void        *data,
 static void
 inwin_activate(Editor *ed)
 {
+   int w, h;
    bitmap_cursor_visibility_set(ed, EINA_FALSE);
+   evas_object_geometry_get(ed->win, NULL, NULL, &w, &h);
+   evas_object_move(ed->inwin, 0, 0);
+   evas_object_resize(ed->inwin, w, h);
+   evas_object_layer_set(ed->inwin, 100);
    elm_win_inwin_activate(ed->inwin);
    evas_object_show(ed->inwin);
+   evas_object_raise(ed->inwin);
+   evas_smart_objects_calculate(evas_object_evas_get(ed->win));
 }
 
 
@@ -1485,6 +1501,9 @@ editor_inwin_add(Editor *ed)
         CRI("Failed to create Inwin");
         return NULL;
      }
+   /* Inwin registers itself with the legacy window resize box. The editor
+    * root is explicitly sized, so detach the modal from that box as well. */
+   elm_win_resize_object_del(ed->win, ed->inwin);
    return ed->inwin;
 }
 

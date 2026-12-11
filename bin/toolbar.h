@@ -23,6 +23,8 @@
 #ifndef _TOOLBAR_H_
 #define _TOOLBAR_H_
 
+Elm_Object_Item *toolbar_item_at(Evas_Object *bar, unsigned int index);
+Evas_Object *toolbar_group_add(Editor *ed, Evas_Object *row, Eina_Bool selection);
 Evas_Object *toolbar_row_add(Editor *ed, const char *part);
 void toolbar_heading_add(Evas_Object *row, const char *label);
 Eina_Bool toolbar_add(Editor *ed, Evas_Object *box);

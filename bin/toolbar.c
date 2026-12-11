@@ -22,10 +22,7 @@
 
 #include "war2edit.h"
 
-#define TB_ICON_SIZE       32
-#define TB_ITEM_WIDTH      108
-#define TB_OPTIONS_WIDTH    86
-#define TB_ICON_HEIGHT      46
+#define TB_ICON_SIZE 18
 
 typedef enum
 {
@@ -72,6 +69,14 @@ static const uint16_t _selections[] = {
 
 
 
+Elm_Object_Item *
+toolbar_item_at(Evas_Object *bar, unsigned int index)
+{
+   Elm_Object_Item *item = elm_toolbar_first_item_get(bar);
+   while (item && index--) item = elm_toolbar_item_next_get(item);
+   return item;
+}
+
 static void
 _enable_all_segments(Editor *ed)
 {
@@ -81,10 +86,10 @@ _enable_all_segments(Editor *ed)
    for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); i++)
      {
         elm_object_disabled_set(ed->segs[i], EINA_FALSE);
-        c = (unsigned int)elm_segment_control_item_count_get(ed->segs[i]);
+        c = (unsigned int)elm_toolbar_items_count(ed->segs[i]);
         for (j = 0; j < c; j++)
           {
-             eoi = elm_segment_control_item_get(ed->segs[i], j);
+             eoi = toolbar_item_at(ed->segs[i], j);
              elm_object_item_disabled_set(eoi, EINA_FALSE);
           }
      }
@@ -96,7 +101,7 @@ _subitem_disable(const Editor *ed,
                  unsigned int  item)
 {
    Elm_Object_Item *eoi;
-   eoi = elm_segment_control_item_get(ed->segs[segment], item);
+   eoi = toolbar_item_at(ed->segs[segment], item);
    elm_object_item_disabled_set(eoi, EINA_TRUE);
 }
 
@@ -110,13 +115,9 @@ _seg_changed_cb(void        *data,
                 Evas_Object *obj,
                 void        *info EINA_UNUSED)
 {
-   Editor *const ed = data;
-   Editor_Sel sel;
-   Elm_Object_Item *eoi;
-
-   eoi = elm_segment_control_item_selected_get(obj);
-   if (!eoi) return;
-   sel = *((uint16_t *)elm_object_item_data_get(eoi));
+   Editor *const ed = evas_object_data_get(obj, "editor");
+   Editor_Sel sel = *((const uint16_t *)data);
+   if (ed->toolbar_initializing || !ed->pud) return;
 
    editor_tb_sel_set(ed, sel);
 
@@ -164,54 +165,34 @@ _seg_changed_cb(void        *data,
  *                                 Private API                                *
  *============================================================================*/
 
-static Evas_Object *
-_segment_add(const Editor  *ed,
-             Evas_Object   *parent,
-             Evas_Smart_Cb  cb)
+Evas_Object *
+toolbar_group_add(Editor *ed, Evas_Object *row, Eina_Bool selection)
 {
-   Evas_Object *o;
-
-   o = elm_segment_control_add(parent);
-   evas_object_size_hint_weight_set(o, 0.0, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(o, EVAS_HINT_FILL, EVAS_HINT_FILL);
-   evas_object_smart_callback_add(o, "changed", cb, ed);
-   evas_object_show(o);
-
-   return o;
+   Evas_Object *bar = elm_toolbar_add(row);
+   elm_object_style_set(bar, "item_horizontal");
+   elm_toolbar_icon_size_set(bar, TB_ICON_SIZE);
+   elm_toolbar_homogeneous_set(bar, EINA_FALSE);
+   elm_toolbar_align_set(bar, 0.0);
+   elm_toolbar_shrink_mode_set(bar, ELM_TOOLBAR_SHRINK_NONE);
+   elm_toolbar_select_mode_set(bar, selection ? ELM_OBJECT_SELECT_MODE_ALWAYS :
+                                               ELM_OBJECT_SELECT_MODE_NONE);
+   evas_object_data_set(bar, "editor", ed);
+   evas_object_size_hint_weight_set(bar, 0.0, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(bar, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   elm_box_pack_end(row, bar);
+   evas_object_show(bar);
+   return bar;
 }
 
 static Elm_Object_Item *
-_segment_item_add(Evas_Object  *seg,
-                  const char   *img,
-                  const char   *label,
-                  const char   *tooltip,
-                  unsigned int  val)
+_segment_item_add(Evas_Object *bar, const char *img, const char *label,
+                  const char *tooltip, unsigned int val)
 {
-   Elm_Object_Item *eoi;
-   Evas_Object *ic;
-
-   ic = elm_icon_add(seg);
-   elm_image_file_set(ic, img, NULL);
-   evas_object_size_hint_weight_set(ic, 0.0, 0.0);
-   evas_object_size_hint_align_set(ic, 0.5, 0.5);
-   evas_object_size_hint_min_set(ic, TB_ICON_SIZE, TB_ICON_SIZE);
-   elm_image_resizable_set(ic, EINA_TRUE, EINA_TRUE);
-   evas_object_size_hint_aspect_set(ic, EVAS_ASPECT_CONTROL_BOTH, 1, 1);
-   evas_object_show(ic);
-
-   eoi = elm_segment_control_item_add(seg, ic, label);
-   elm_object_item_tooltip_text_set(eoi, tooltip);
-   elm_object_item_data_set(eoi, (void *)(&(_selections[val])));
-
-   return eoi;
-}
-
-static void
-_segment_size_autoset(Evas_Object  *seg,
-                      unsigned int  count,
-                      unsigned int  width)
-{
-   evas_object_size_hint_min_set(seg, count * width, TB_ICON_HEIGHT);
+   Elm_Object_Item *item = elm_toolbar_item_append(bar, NULL, label,
+                                                  _seg_changed_cb, &_selections[val]);
+   elm_toolbar_item_icon_file_set(item, img, NULL);
+   elm_object_item_tooltip_text_set(item, tooltip);
+   return item;
 }
 
 /*============================================================================*
@@ -224,6 +205,7 @@ toolbar_row_add(Editor *ed, const char *part)
 {
    Evas_Object *scroll = elm_scroller_add(ed->lay);
    Evas_Object *row = elm_box_add(scroll);
+   elm_object_style_set(scroll, "no_inset_shadow");
    elm_scroller_policy_set(scroll, ELM_SCROLLER_POLICY_AUTO,
                           ELM_SCROLLER_POLICY_OFF);
    elm_scroller_bounce_set(scroll, EINA_FALSE, EINA_FALSE);
@@ -231,7 +213,7 @@ toolbar_row_add(Editor *ed, const char *part)
    evas_object_size_hint_weight_set(scroll, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(scroll, EVAS_HINT_FILL, EVAS_HINT_FILL);
    elm_box_horizontal_set(row, EINA_TRUE);
-   elm_box_padding_set(row, 4, 0);
+   elm_box_padding_set(row, 2, 0);
    elm_box_align_set(row, 0.0, 0.5);
    evas_object_size_hint_weight_set(row, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(row, EVAS_HINT_FILL, EVAS_HINT_FILL);
@@ -269,12 +251,8 @@ toolbar_add(Editor      *ed,
    } while (0)
 #define GROUP(index_, row_) \
    do { \
-      ed->segs[index_] = _segment_add(ed, row_, _seg_changed_cb); \
-      elm_box_pack_end(row_, ed->segs[index_]); \
+      ed->segs[index_] = toolbar_group_add(ed, row_, EINA_TRUE); \
    } while (0)
-#define SIZE(index_, count_, width_) \
-   _segment_size_autoset(ed->segs[index_], count_, width_)
-
    toolbar_heading_add(actions, "<b>Terrain</b>");
    GROUP(SEG_ACTION, actions);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "selection.png", "Select", "Select and move map units", AS);
@@ -285,37 +263,34 @@ toolbar_add(Editor      *ed,
    SEG_IT_ADD(ed->segs[SEG_ACTION], "rocks.png", "Rocks", "Place rock terrain", AR);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "human_walls.png", "Human wall", "Build human walls", AH);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "orc_walls.png", "Orc wall", "Build orc walls", AO);
-   SIZE(SEG_ACTION, 8, TB_ITEM_WIDTH + 8);
 
    toolbar_heading_add(options, "<b>Size</b>");
    GROUP(SEG_RADIUS, options);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_small.png", "Small", "Use a small brush", RS);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_medium.png", "Medium", "Use a medium brush", RM);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_big.png", "Large", "Use a large brush", RB);
-   SIZE(SEG_RADIUS, 3, TB_OPTIONS_WIDTH + 10);
 
    toolbar_heading_add(options, "<b>Shape</b>");
    GROUP(SEG_SPREAD, options);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_squared.png", "Square", "Paint with a square brush", SN);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_circular.png", "Circle", "Paint with a circular brush", SC);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", "Special", "Use the special terrain spread", SS);
-   SIZE(SEG_SPREAD, 3, TB_OPTIONS_WIDTH + 10);
 
    toolbar_heading_add(options, "<b>Tint</b>");
    GROUP(SEG_TINT, options);
    SEG_IT_ADD(ed->segs[SEG_TINT], "light.png", "Light", "Paint the light variation of the selected terrain", TL);
    SEG_IT_ADD(ed->segs[SEG_TINT], "dark.png", "Dark", "Paint the dark variation of the selected terrain", TD);
-   SIZE(SEG_TINT, 2, TB_OPTIONS_WIDTH + 10);
 
 #undef SEG_IT_ADD
 #undef GROUP
-#undef SIZE
-   /* Always select the first item. */
+   /* Always select the first item without firing editor actions before map setup. */
+   ed->toolbar_initializing = EINA_TRUE;
    for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); i++)
      {
-        eoi = elm_segment_control_item_get(ed->segs[i], 0);
-        elm_segment_control_item_selected_set(eoi, EINA_TRUE);
+        eoi = toolbar_item_at(ed->segs[i], 0);
+        elm_toolbar_item_selected_set(eoi, EINA_TRUE);
      }
+   ed->toolbar_initializing = EINA_FALSE;
    return EINA_TRUE;
 }
 
@@ -324,8 +299,8 @@ toolbar_actions_segment_unselect(Editor *ed)
 {
    Elm_Object_Item *eoi;
 
-   eoi = elm_segment_control_item_selected_get(ed->segs[SEG_ACTION]);
-   if (eoi) elm_segment_control_item_selected_set(eoi, EINA_FALSE);
+   eoi = elm_toolbar_selected_item_get(ed->segs[SEG_ACTION]);
+   if (eoi) elm_toolbar_item_selected_set(eoi, EINA_FALSE);
 }
 
 void
@@ -335,6 +310,6 @@ toolbar_actions_selected_set(Editor    *ed,
 {
    Elm_Object_Item *eoi;
 
-   eoi = elm_segment_control_item_get(ed->segs[SEG_ACTION], index);
-   elm_segment_control_item_selected_set(eoi, !!selected);
+   eoi = toolbar_item_at(ed->segs[SEG_ACTION], index);
+   elm_toolbar_item_selected_set(eoi, !!selected);
 }

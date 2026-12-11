@@ -94,7 +94,7 @@ struct _Editor
 
    /* === Toolbar === */
    Evas_Object  *segs[4];
-   Eina_Bool toolbar_hidden, minimap_hidden, unit_list_visible;
+   Eina_Bool toolbar_hidden, minimap_hidden, unit_list_visible, toolbar_initializing;
    Editor_Sel    tb_sel;
    Pud_Unit      sel_unit;
    Pud_Player    sel_player;
@@ -244,6 +244,9 @@ Eina_Bool editor_sync(Editor *ed);
 void editor_notif_send(Editor *ed, const char *msg, ...) EINA_PRINTF(2,3);
 
 unsigned int editors_count(void);
+#ifdef WAR2EDIT_BUILD_TESTS
+Editor *editor_test_latest_get(void);
+#endif
 void
 editor_tb_sel_set(Editor *ed,
                   Editor_Sel       sel);
