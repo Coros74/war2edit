@@ -543,6 +543,8 @@ _toolbar_command_cb(void *data, Evas_Object *bar, void *event)
    Elm_Object_Item *item = event;
    Evas_Object *button = elm_toolbar_item_object_get(item);
    Command command = (Command)(intptr_t)data;
+   elm_toolbar_item_selected_set(item, EINA_FALSE);
+   elm_object_item_signal_emit(item, "elm,state,unselected", "elm");
    if (ed->inwin || !ed->pud) return;
    switch (command)
      {
@@ -609,7 +611,7 @@ _command_toolbar_add(Editor *ed)
    Evas_Object *row = toolbar_row_add(ed, "war2edit.toolbar.commands");
    Evas_Object *bar;
 #define GROUP(label_) \
-   do { toolbar_heading_add(row, "<b>" label_ "</b>"); \
+   do { toolbar_heading_add(row, "<b>" label_ ":</b>"); \
         bar = toolbar_group_add(ed, row, EINA_FALSE); } while (0)
 #define BUTTON(id_, name_, label_, icon_, tip_) \
    _command_button(bar, id_, "war2edit.command." name_, label_, icon_, tip_)

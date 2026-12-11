@@ -119,13 +119,38 @@ toolbar_regression(Editor *ed)
              REQUIRE(icon_w > 0 && icon_h > 0);
           }
      }
+   Evas_Object *command_scroll = elm_layout_content_get(ed->lay, "war2edit.toolbar.commands");
+   Evas_Object *command_row = elm_object_content_get(command_scroll);
+   Eina_List *children = elm_box_children_get(command_row), *l;
+   Evas_Object *child;
+   int previous_right = -1;
+   EINA_LIST_FOREACH(children, l, child)
+     {
+        evas_object_geometry_get(child, &x, &y, &w, &h);
+        fprintf(stderr, "Command row child %s %d,%d %dx%d\n", evas_object_type_get(child), x,y,w,h);
+        REQUIRE(w > 0 && h > 0 && x >= previous_right && y >= 0 && y+h <= 43);
+        previous_right = x+w;
+     }
+   eina_list_free(children);
    fprintf(stderr, "Toolbar geometry and icons verified; testing commands\n");
    /* Open the real file-picker through the new command button. */
    Evas_Object *open = evas_object_name_find(canvas, "war2edit.command.open");
    elm_toolbar_item_selected_set(evas_object_data_get(open, "command_item"), EINA_TRUE);
    fprintf(stderr, "Open command returned\n");
    REQUIRE(ed->fs != NULL);
+   REQUIRE(!elm_toolbar_item_selected_get(evas_object_data_get(open, "command_item")));
    editor_file_selector_close(ed);
+
+   Evas_Object *players = evas_object_name_find(canvas, "war2edit.command.players");
+   Elm_Object_Item *players_item = evas_object_data_get(players, "command_item");
+   for (int i = 0; i < 2; ++i)
+     {
+        elm_toolbar_item_selected_set(players_item, EINA_TRUE);
+        toolbar_pump();
+        REQUIRE(!elm_toolbar_item_selected_get(players_item));
+        REQUIRE(evas_object_visible_get(ed->playersmenu));
+        elm_menu_close(ed->playersmenu);
+     }
 
    fprintf(stderr, "Testing terrain selection\n");
    /* Terrain actions retain their original selection and disabled states. */
@@ -133,12 +158,36 @@ toolbar_regression(Editor *ed)
    Elm_Object_Item *square = toolbar_item_at(ed->segs[1], 0);
    Elm_Object_Item *circle = toolbar_item_at(ed->segs[1], 1);
    Elm_Object_Item *details = toolbar_item_at(ed->segs[1], 2);
+   Elm_Object_Item *small = toolbar_item_at(ed->segs[2], 0);
+   Elm_Object_Item *medium = toolbar_item_at(ed->segs[2], 1);
+   Elm_Object_Item *large = toolbar_item_at(ed->segs[2], 2);
+   elm_toolbar_item_selected_set(large, EINA_TRUE);
+   REQUIRE(editor_sel_radius_get(ed) == EDITOR_SEL_RADIUS_BIG);
    elm_toolbar_item_selected_set(details, EINA_TRUE);
    REQUIRE(editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_SPECIAL);
    REQUIRE(elm_toolbar_item_selected_get(details) && !elm_toolbar_item_selected_get(square));
    elm_toolbar_item_selected_set(circle, EINA_TRUE);
    REQUIRE(editor_sel_spread_get(ed) == EDITOR_SEL_SPREAD_CIRCLE);
    REQUIRE(elm_toolbar_item_selected_get(circle) && !elm_toolbar_item_selected_get(details));
+   REQUIRE(editor_sel_radius_get(ed) == EDITOR_SEL_RADIUS_BIG);
+   REQUIRE(elm_toolbar_item_selected_get(large) && !elm_toolbar_item_selected_get(small));
+   elm_toolbar_item_selected_set(medium, EINA_TRUE);
+   elm_toolbar_item_selected_set(square, EINA_TRUE);
+   REQUIRE(editor_sel_radius_get(ed) == EDITOR_SEL_RADIUS_MEDIUM);
+   REQUIRE(elm_toolbar_item_selected_get(medium) && !elm_toolbar_item_selected_get(small));
+   /* The native theme renders focus and selection with the same underline.
+    * Simulate losing focus on Medium and focusing Small without choosing it. */
+   elm_object_item_signal_emit(medium, "elm,highlight,off", "elm");
+   evas_object_smart_callback_call(ed->segs[2], "item,unfocused", medium);
+   elm_object_item_signal_emit(small, "elm,highlight,on", "elm");
+   evas_object_smart_callback_call(ed->segs[2], "item,focused", small);
+   toolbar_pump();
+   Evas_Object *medium_edje = elm_layout_edje_get(elm_toolbar_item_object_get(medium));
+   Evas_Object *small_edje = elm_layout_edje_get(elm_toolbar_item_object_get(small));
+   REQUIRE(medium_edje && small_edje);
+   REQUIRE(!strcmp(edje_object_part_state_get(medium_edje, "bar", NULL), "selected"));
+   REQUIRE(!strcmp(edje_object_part_state_get(small_edje, "bar", NULL), "default"));
+   REQUIRE(editor_sel_radius_get(ed) == EDITOR_SEL_RADIUS_MEDIUM);
    elm_toolbar_item_selected_set(details, EINA_TRUE);
    uint16_t ordinary = tile_calculate(TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
                                      TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,

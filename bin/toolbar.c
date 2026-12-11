@@ -85,12 +85,14 @@ _enable_all_segments(Editor *ed)
 
    for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); i++)
      {
-        elm_object_disabled_set(ed->segs[i], EINA_FALSE);
+        if (elm_object_disabled_get(ed->segs[i]))
+          elm_object_disabled_set(ed->segs[i], EINA_FALSE);
         c = (unsigned int)elm_toolbar_items_count(ed->segs[i]);
         for (j = 0; j < c; j++)
           {
              eoi = toolbar_item_at(ed->segs[i], j);
-             elm_object_item_disabled_set(eoi, EINA_FALSE);
+             if (elm_object_item_disabled_get(eoi))
+               elm_object_item_disabled_set(eoi, EINA_FALSE);
           }
      }
 }
@@ -106,14 +108,14 @@ _subitem_disable(const Editor *ed,
 }
 
 
+static void _toolbar_visual_sync(void *data, Evas_Object *bar, void *event);
+
 /* Keep the visual selection in sync when a terrain type restricts a mode. */
 static void
 _option_force(Editor *ed, Seg group, unsigned int index, Editor_Sel value)
 {
-   ed->toolbar_initializing = EINA_TRUE;
    editor_tb_sel_set(ed, value);
    elm_toolbar_item_selected_set(toolbar_item_at(ed->segs[group], index), EINA_TRUE);
-   ed->toolbar_initializing = EINA_FALSE;
 }
 
 /*============================================================================*
@@ -129,6 +131,7 @@ _seg_changed_cb(void        *data,
    Editor_Sel sel = *((const uint16_t *)data);
    if (ed->toolbar_initializing || !ed->pud) return;
 
+   ed->toolbar_initializing = EINA_TRUE;
    editor_tb_sel_set(ed, sel);
 
    _enable_all_segments(ed);
@@ -168,6 +171,21 @@ _seg_changed_cb(void        *data,
         break;
      }
 
+   /* Enabling/disabling a native toolbar can change its internal selection.
+    * The editor's actual brush settings are authoritative, not focus. */
+   const Editor_Sel radius = editor_sel_radius_get(ed);
+   const Editor_Sel spread = editor_sel_spread_get(ed);
+   const Editor_Sel tint = editor_sel_tint_get(ed);
+   elm_toolbar_item_selected_set(toolbar_item_at(ed->segs[SEG_RADIUS],
+       radius == EDITOR_SEL_RADIUS_BIG ? 2 : radius == EDITOR_SEL_RADIUS_MEDIUM ? 1 : 0), EINA_TRUE);
+   elm_toolbar_item_selected_set(toolbar_item_at(ed->segs[SEG_SPREAD],
+       spread == EDITOR_SEL_SPREAD_SPECIAL ? 2 : spread == EDITOR_SEL_SPREAD_CIRCLE ? 1 : 0), EINA_TRUE);
+   elm_toolbar_item_selected_set(toolbar_item_at(ed->segs[SEG_TINT],
+       tint == EDITOR_SEL_TINT_DARK ? 1 : 0), EINA_TRUE);
+   ed->toolbar_initializing = EINA_FALSE;
+   for (unsigned int i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); ++i)
+     _toolbar_visual_sync(NULL, ed->segs[i], NULL);
+
    /* Safely unset the unit selection */
    menu_unit_selection_reset(ed);
 }
@@ -175,6 +193,25 @@ _seg_changed_cb(void        *data,
 /*============================================================================*
  *                                 Private API                                *
  *============================================================================*/
+
+/* The horizontal Elementary theme uses the same background and underline
+ * for focus and selection. Restore the true selection after focus changes,
+ * even if the item was already selected (selected_set alone is a no-op). */
+static void
+_toolbar_visual_sync(void *data EINA_UNUSED, Evas_Object *bar, void *event EINA_UNUSED)
+{
+   Elm_Object_Item *item;
+   Eina_Bool selectable = elm_toolbar_select_mode_get(bar) != ELM_OBJECT_SELECT_MODE_NONE;
+   for (item = elm_toolbar_first_item_get(bar); item; item = elm_toolbar_item_next_get(item))
+     {
+        Eina_Bool selected = selectable && elm_toolbar_item_selected_get(item);
+        if (!selectable && elm_toolbar_item_selected_get(item))
+          elm_toolbar_item_selected_set(item, EINA_FALSE);
+        if (!elm_object_item_disabled_get(item))
+          elm_object_item_signal_emit(item, selected ? "elm,state,selected" :
+                                       "elm,state,unselected", "elm");
+     }
+}
 
 Evas_Object *
 toolbar_group_add(Editor *ed, Evas_Object *row, Eina_Bool selection)
@@ -188,6 +225,9 @@ toolbar_group_add(Editor *ed, Evas_Object *row, Eina_Bool selection)
    elm_toolbar_select_mode_set(bar, selection ? ELM_OBJECT_SELECT_MODE_ALWAYS :
                                                ELM_OBJECT_SELECT_MODE_NONE);
    evas_object_data_set(bar, "editor", ed);
+   evas_object_smart_callback_add(bar, "item,focused", _toolbar_visual_sync, NULL);
+   evas_object_smart_callback_add(bar, "item,unfocused", _toolbar_visual_sync, NULL);
+   evas_object_smart_callback_add(bar, "selected", _toolbar_visual_sync, NULL);
    evas_object_size_hint_weight_set(bar, 0.0, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(bar, EVAS_HINT_FILL, EVAS_HINT_FILL);
    elm_box_pack_end(row, bar);
@@ -223,7 +263,7 @@ toolbar_row_add(Editor *ed, const char *part)
    evas_object_size_hint_weight_set(scroll, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(scroll, EVAS_HINT_FILL, EVAS_HINT_FILL);
    elm_box_horizontal_set(row, EINA_TRUE);
-   elm_box_padding_set(row, 2, 0);
+   elm_box_padding_set(row, 5, 0);
    elm_box_align_set(row, 0.0, 0.5);
    evas_object_size_hint_weight_set(row, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(row, EVAS_HINT_FILL, EVAS_HINT_FILL);
@@ -237,8 +277,21 @@ toolbar_row_add(Editor *ed, const char *part)
 void
 toolbar_heading_add(Evas_Object *row, const char *label)
 {
+   Eina_List *children = elm_box_children_get(row);
+   if (children)
+     {
+        Evas_Object *separator = elm_separator_add(row);
+        elm_separator_horizontal_set(separator, EINA_FALSE);
+        evas_object_size_hint_weight_set(separator, 0.0, EVAS_HINT_EXPAND);
+        evas_object_size_hint_align_set(separator, 0.5, EVAS_HINT_FILL);
+        elm_box_pack_end(row, separator);
+        evas_object_show(separator);
+        eina_list_free(children);
+     }
    Evas_Object *o = elm_label_add(row);
+   elm_label_line_wrap_set(o, ELM_WRAP_NONE);
    elm_object_text_set(o, label);
+   evas_object_size_hint_weight_set(o, 0.0, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(o, 0.5, 0.5);
    elm_box_pack_end(row, o);
    evas_object_show(o);
@@ -263,7 +316,7 @@ toolbar_add(Editor      *ed,
    do { \
       ed->segs[index_] = toolbar_group_add(ed, row_, EINA_TRUE); \
    } while (0)
-   toolbar_heading_add(actions, "<b>Terrain</b>");
+   toolbar_heading_add(actions, "<b>Terrain:</b>");
    GROUP(SEG_ACTION, actions);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "selection.png", "Select", "Select and move map units", AS);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "water.png", "Water", "Paint water and coastlines", AW);
@@ -274,19 +327,19 @@ toolbar_add(Editor      *ed,
    SEG_IT_ADD(ed->segs[SEG_ACTION], "human_walls.png", "Human wall", "Build human walls", AH);
    SEG_IT_ADD(ed->segs[SEG_ACTION], "orc_walls.png", "Orc wall", "Build orc walls", AO);
 
-   toolbar_heading_add(options, "<b>Size</b>");
+   toolbar_heading_add(options, "<b>Size:</b>");
    GROUP(SEG_RADIUS, options);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_small.png", "Small", "Use a small brush", RS);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_medium.png", "Medium", "Use a medium brush", RM);
    SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_big.png", "Large", "Use a large brush", RB);
 
-   toolbar_heading_add(options, "<b>Mode</b>");
+   toolbar_heading_add(options, "<b>Mode:</b>");
    GROUP(SEG_SPREAD, options);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_squared.png", "Square", "Paint with a square brush", SN);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_circular.png", "Circle", "Paint with a circular brush", SC);
    SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", "Details", "Paint decorative variants on grass or dirt with a square brush", SS);
 
-   toolbar_heading_add(options, "<b>Tint</b>");
+   toolbar_heading_add(options, "<b>Tint:</b>");
    GROUP(SEG_TINT, options);
    SEG_IT_ADD(ed->segs[SEG_TINT], "light.png", "Light", "Paint the light variation of the selected terrain", TL);
    SEG_IT_ADD(ed->segs[SEG_TINT], "dark.png", "Dark", "Paint the dark variation of the selected terrain", TD);
