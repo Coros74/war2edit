@@ -632,6 +632,22 @@ _command_toolbar_add(Editor *ed)
 #undef BUTTON
 }
 
+/* The native layout must follow the actual window dimensions, including
+ * before the first window-manager configure event and on fullscreen resize. */
+static void
+_editor_layout_resize_cb(void *data, Evas *evas EINA_UNUSED,
+                         Evas_Object *win, void *event EINA_UNUSED)
+{
+   Editor *ed = data;
+   int w, h;
+   evas_object_geometry_get(win, NULL, NULL, &w, &h);
+   if (w > 0 && h > 0)
+     {
+        evas_object_move(ed->lay, 0, 0);
+        evas_object_resize(ed->lay, w, h);
+     }
+}
+
 
 Editor *
 editor_new(const char   *pud_file,
@@ -694,6 +710,7 @@ editor_new(const char   *pud_file,
    ed->edje = elm_layout_edje_get(ed->lay);
    evas_object_show(o);
    elm_win_resize_object_add(ed->win, o);
+   evas_object_event_callback_add(ed->win, EVAS_CALLBACK_RESIZE, _editor_layout_resize_cb, ed);
 
    elm_layout_signal_emit(ed->lay, "war2edit,notif,hide", "war2edit");
 
@@ -749,6 +766,10 @@ editor_new(const char   *pud_file,
 
    /* Show window */
    evas_object_show(ed->win);
+   evas_object_resize(ed->win, 1200, 720);
+   _editor_layout_resize_cb(ed, NULL, ed->win, NULL);
+   edje_object_calc_force(ed->edje);
+   evas_smart_objects_calculate(evas_object_evas_get(ed->win));
 
    menu_unit_selection_reset(ed);
 

@@ -69,6 +69,17 @@ toolbar_regression(Editor *ed)
    int map_y, map_h, x, y, w, h;
    toolbar_pump();
    evas_object_geometry_get(ed->scroller, &x, &map_y, &w, &map_h);
+   fprintf(stderr, "Toolbar map geometry %d,%d %dx%d\n", x, map_y, w, map_h);
+   evas_object_geometry_get(ed->win, &x, &y, &w, &h);
+   fprintf(stderr, "Toolbar window geometry %d,%d %dx%d\n", x,y,w,h);
+   evas_object_geometry_get(ed->lay, &x, &y, &w, &h);
+   fprintf(stderr, "Toolbar layout geometry %d,%d %dx%d\n", x,y,w,h);
+   evas_object_geometry_get(ed->mainbox, &x, &y, &w, &h);
+   fprintf(stderr, "Toolbar mainbox geometry %d,%d %dx%d\n", x,y,w,h);
+   edje_object_part_geometry_get(ed->edje, "war2edit.main.contents", &x,&y,&w,&h);
+   fprintf(stderr, "Toolbar map part geometry %d,%d %dx%d\n", x,y,w,h);
+   edje_object_part_geometry_get(ed->edje, "war2edit.toolbar.commands", &x,&y,&w,&h);
+   fprintf(stderr, "Toolbar commands part geometry %d,%d %dx%d\n", x,y,w,h);
    REQUIRE(map_y >= 160 && map_h > 100);
    for (unsigned int i = 0; i < EINA_C_ARRAY_LENGTH(command_names); ++i)
      {
