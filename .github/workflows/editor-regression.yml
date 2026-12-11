@@ -44,4 +44,4 @@ jobs:
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
           export ELM_ENGINE=software_x11
-          dbus-run-session -- xvfb-run -a timeout -k 5 90 /usr/bin/war2edit
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' timeout -k 5 90 /usr/bin/war2edit

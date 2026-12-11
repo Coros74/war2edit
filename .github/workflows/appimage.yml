@@ -118,7 +118,7 @@ jobs:
           export WAR2EDIT_REGRESSION_DIR="$(mktemp -d)"
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          dbus-run-session -- xvfb-run -a timeout -k 5 90 "$APPDIR/AppRun" war2edit-regression
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' timeout -k 5 90 "$APPDIR/AppRun" war2edit-regression
           mkdir -p "$PWD/ci-maps/maps"
           cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/start.pud"
           cp "$WAR2EDIT_REGRESSION_DIR/coastal-output.pud" "$PWD/ci-maps/maps/nested.pud"
@@ -139,7 +139,7 @@ jobs:
           export ELM_ENGINE=software_x11
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          dbus-run-session -- xvfb-run -a bash -euc '
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -euc '
             xdpyinfo >/dev/null
             "$PWD/dist/War2Edit-x86_64.AppImage" >editor-test.log 2>&1 &
             pid=$!
@@ -148,10 +148,12 @@ jobs:
             # is alive: require the editor window to be visible.
             for i in $(seq 1 60); do
               if ! kill -0 "$pid" 2>/dev/null; then exit 1; fi
-              if xdotool search --onlyvisible --name "^Untitled - [0-9]+$" >/dev/null; then
+              if xdotool search --onlyvisible --name "^Untitled - [0-9]+$" >/dev/null &&
+                 xdotool search --onlyvisible --name "^New Map$" >/dev/null; then
                 sleep 2
                 xdotool search --onlyvisible --name "^Untitled - [0-9]+$"
-                echo "Verified visible War2Edit Untitled map window"
+                xdotool search --onlyvisible --name "^New Map$"
+                echo "Verified visible War2Edit editor and New Map dialog"
                 exit 0
               fi
               sleep 1
@@ -173,7 +175,7 @@ jobs:
           export ELM_ENGINE=software_x11
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           chmod 700 "$XDG_RUNTIME_DIR"
-          dbus-run-session -- xvfb-run -a bash -euc '
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -euc '
             "$PWD/dist/War2Edit-x86_64.AppImage" "$PWD/ci-maps/start.pud" >navigation.log 2>&1 &
             pid=$!
             trap "kill $pid 2>/dev/null || true; cat navigation.log" EXIT

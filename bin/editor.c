@@ -1587,6 +1587,7 @@ editor_inwin_set(Editor        *ed,
    _dialog_resize_cb(NULL, NULL, ed->inwin, NULL);
    elm_win_center(ed->inwin, EINA_TRUE, EINA_TRUE);
    elm_win_raise(ed->inwin);
+   elm_win_activate(ed->inwin);
    evas_smart_objects_calculate(evas_object_evas_get(ed->inwin));
 }
 

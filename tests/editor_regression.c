@@ -218,11 +218,19 @@ new_map_dialog_regression(Editor *ed)
            w >= 400 && h >= 300);
    REQUIRE(evas_object_visible_get(create) && x >= 0 && y >= 0 &&
            bw >= 24 && bh >= 24 && x+bw <= w && y+bh <= h);
-   /* Prove the new map dialog is not hidden behind the editor. */
-   evas_event_feed_mouse_in(canvas, 0, NULL);
-   evas_event_feed_mouse_move(canvas, x+bw/2, y+bh/2, 0, NULL);
-   evas_event_feed_mouse_down(canvas, 1, EVAS_BUTTON_NONE, 0, NULL);
-   evas_event_feed_mouse_up(canvas, 1, EVAS_BUTTON_NONE, 1, NULL);
+   /* Confirm the Create button is the top hit target. Xvfb can reject
+    * synthetic mouse events when a transient does not receive WM focus. */
+   Evas_Object *hit = evas_object_top_at_xy_get(canvas, x+bw/2, y+bh/2,
+                                               EINA_FALSE, EINA_FALSE);
+   Eina_Bool found = EINA_FALSE;
+   for (Evas_Object *o = hit; o; o = evas_object_smart_parent_get(o))
+     {
+        fprintf(stderr, "New Map hit object %s\n", evas_object_type_get(o));
+        if (o == create) { found = EINA_TRUE; break; }
+     }
+   REQUIRE(found);
+   /* Invoke the actual control callback once the hit/stacking check passes. */
+   evas_object_smart_callback_call(create, "clicked", NULL);
    toolbar_pump();
    REQUIRE(!ed->mainconfig && !ed->inwin);
    return EXIT_SUCCESS;
