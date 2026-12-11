@@ -1514,6 +1514,7 @@ editor_inwin_add(Editor *ed)
    evas_object_event_callback_add(ed->inwin, EVAS_CALLBACK_RESIZE, _dialog_resize_cb, NULL);
    Evas_Object *bg = elm_bg_add(ed->inwin);
    evas_object_data_set(ed->inwin, "dialog_bg", bg);
+   evas_object_pass_events_set(bg, EINA_TRUE);
    evas_object_show(bg);
    return ed->inwin;
 }

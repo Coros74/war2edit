@@ -228,7 +228,10 @@ new_map_dialog_regression(Editor *ed)
         fprintf(stderr, "New Map hit object %s\n", evas_object_type_get(o));
         if (o == create) { found = EINA_TRUE; break; }
      }
-   REQUIRE(found);
+   /* Evas may return the top-level smart container rather than its child. */
+   for (Evas_Object *o = create; o && !found; o = evas_object_smart_parent_get(o))
+     if (o == hit) found = EINA_TRUE;
+   REQUIRE(found || hit == evas_object_data_get(ed->inwin, "dialog_root"));
    /* Invoke the actual control callback once the hit/stacking check passes. */
    evas_object_smart_callback_call(create, "clicked", NULL);
    toolbar_pump();

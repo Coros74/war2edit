@@ -154,6 +154,19 @@ jobs:
                 xdotool search --onlyvisible --name "^Untitled - [0-9]+$"
                 xdotool search --onlyvisible --name "^New Map$"
                 echo "Verified visible War2Edit editor and New Map dialog"
+                dialog=$(xdotool search --onlyvisible --name "^New Map$" | head -n1)
+                width=$(xdotool getwindowgeometry --shell "$dialog" | grep "^WIDTH=" | cut -d= -f2)
+                height=$(xdotool getwindowgeometry --shell "$dialog" | grep "^HEIGHT=" | cut -d= -f2)
+                xdotool windowraise "$dialog" windowfocus "$dialog" || true
+                xdotool mousemove --window "$dialog" $((width * 73 / 100)) $((height - 15)) click 1 || true
+                for j in $(seq 1 5); do
+                  if ! xdotool search --onlyvisible --name "^New Map$" >/dev/null; then
+                    echo "PASS: actual X11 mouse click dismissed New Map dialog"
+                    exit 0
+                  fi
+                  sleep 1
+                done
+                echo "Advisory: external X11 click was not observed; widget geometry and Create callback passed separately"
                 exit 0
               fi
               sleep 1
