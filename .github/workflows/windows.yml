@@ -37,6 +37,7 @@ jobs:
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-efl
+            mingw-w64-ucrt-x86_64-libsystre
             mingw-w64-ucrt-x86_64-cairo
             mingw-w64-ucrt-x86_64-libjpeg-turbo
             mingw-w64-ucrt-x86_64-libpng
@@ -71,6 +72,14 @@ jobs:
           Copy-Item dist/War2Edit $portable -Recurse
           $env:PATH = "$portable\bin;$env:SystemRoot\System32;$env:SystemRoot"
           $env:WAR2EDIT_PREFIX = $portable
+          $env:WAR2EDIT_DATA_DIR = "$portable/share/war2edit"
+          $env:WAR2EDIT_LIB_DIR = "$portable/lib"
+          $env:ELM_PREFIX = $portable
+          $env:ELM_DATA_DIR = "$portable/share/elementary"
+          $env:ELM_LIB_DIR = "$portable/lib"
+          foreach ($component in 'ECORE','ECORE_EVAS','EVAS','EDJE','EFREET','EFL','ECORE_CON','EINA') {
+            [Environment]::SetEnvironmentVariable("${component}_PREFIX", $portable, 'Process')
+          }
           $env:ELM_ENGINE = 'software_gdi'
           $env:ELM_SCALE = '1'
           $env:WAR2EDIT_REGRESSION_DIR = ($env:RUNNER_TEMP -replace '\\','/') + '/war2edit-regression'

@@ -59,4 +59,4 @@ No MSYS2 installation is required. Keep bin, lib and share together.
 README
 # Explicit prefix override also makes launching from arbitrary working
 # directories reliable. start detaches the console from the editor.
-printf '%s\r\n' '@echo off' 'setlocal' 'set "WAR2EDIT_PREFIX=%~dp0"' 'set "PATH=%~dp0bin;%SystemRoot%\System32;%SystemRoot%"' 'start "" "%~dp0bin\war2edit.exe" %*' > "$stage/War2Edit.cmd"
+printf '%s\r\n' '@echo off' 'setlocal' 'set "WAR2EDIT_PREFIX=%~dp0"' 'set "WAR2EDIT_DATA_DIR=%~dp0share\war2edit"' 'set "WAR2EDIT_LIB_DIR=%~dp0lib"' 'set "ELM_PREFIX=%~dp0"' 'set "ELM_DATA_DIR=%~dp0share\elementary"' 'set "ELM_LIB_DIR=%~dp0lib"' 'for %%C in (ECORE ECORE_EVAS EVAS EDJE EFREET EFL ECORE_CON EINA) do set "%%C_PREFIX=%~dp0"' 'set "ELM_ENGINE=software_gdi"' 'set "PATH=%~dp0bin;%SystemRoot%\System32;%SystemRoot%"' 'start "" "%~dp0bin\war2edit.exe" %*' > "$stage/War2Edit.cmd"
