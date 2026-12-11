@@ -710,6 +710,21 @@ editor_new(const char   *pud_file,
         goto err_win_del;
      }
    ed->edje = elm_layout_edje_get(ed->lay);
+   /* Swallow actual Elementary widgets instead of relying on the optional
+    * Edje external module, whose compiled search path is not portable on Windows. */
+   const char *const backgrounds[] = {"toolbar_bg", "minimap_bg", "sidepanel_bg", "bg_notif"};
+   for (unsigned int b = 0; b < EINA_C_ARRAY_LENGTH(backgrounds); ++b)
+     {
+        Evas_Object *bg = elm_bg_add(ed->lay);
+        evas_object_pass_events_set(bg, EINA_TRUE);
+        elm_layout_content_set(ed->lay, backgrounds[b], bg);
+        evas_object_show(bg);
+     }
+   Evas_Object *notif_icon = elm_icon_add(ed->lay);
+   elm_icon_standard_set(notif_icon, "dialog-information");
+   evas_object_pass_events_set(notif_icon, EINA_TRUE);
+   elm_layout_content_set(ed->lay, "notif_icon", notif_icon);
+   evas_object_show(notif_icon);
    evas_object_show(o);
    /* Manage the root geometry explicitly. EFL's automatic resize object
     * can collapse this legacy Edje layout to its minimum size. */
@@ -777,7 +792,7 @@ editor_new(const char   *pud_file,
    menu_unit_selection_reset(ed);
 
    /* Are we opening a (supposed) PUD? */
-   if (ecore_file_exists(pud_file)) /* NULL case is handled */
+   if (pud_file && *pud_file && ecore_file_exists(pud_file))
      {
         if (ecore_file_is_dir(pud_file))
           {

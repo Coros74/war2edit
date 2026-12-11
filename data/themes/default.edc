@@ -20,10 +20,6 @@
  * DEALINGS IN THE SOFTWARE.
  */
 
-externals {
-   external: "elm";
-}
-
 #define FIXED_SIZE(X, Y) \
    min: X Y; \
    max: X Y; \
@@ -106,7 +102,7 @@ collections {
          }
 
          /* A dedicated three-row toolbar, not an overlay on the map. */
-         external { "toolbar_bg"; source: "elm/bg";
+         swallow { "toolbar_bg";
             desc { "default"; rel2.relative: 1.0 0.0; rel2.offset: -1 129; }
             desc { "terrain_hidden"; inherit: "default"; rel2.offset: -1 41; }
          }
@@ -133,7 +129,7 @@ collections {
             desc { "terrain_hidden"; inherit: "default"; visible: 0; }
          }
 
-         external { "minimap_bg"; source: "elm/bg";
+         swallow { "minimap_bg";
             desc { "default";
                rel.to: "war2edit.main.minimap";
                rel1.offset: -3 -3;
@@ -156,7 +152,7 @@ collections {
             }
          }
 
-         external { "sidepanel_bg"; source: "elm/bg";
+         swallow { "sidepanel_bg";
             desc { "default";
                rel.to: "war2edit.main.contents";
                rel1.relative: 1.0 0.0;
@@ -210,8 +206,7 @@ collections {
          }
 
          /*=== Notifications ===*/
-         external { "bg_notif";
-            source: "elm/bg";
+         swallow { "bg_notif";
             desc { "default";
                rel1.to: "war2edit.main.notif";
                rel2.to: "notif_icon";
@@ -243,7 +238,7 @@ collections {
                rel2.offset: 0 0;
             }
          }
-         external { "notif_icon"; source: "elm/icon";
+         swallow { "notif_icon";
             desc { "default";
                rel.to: "war2edit.main.contents";
                rel1.relative: 1.0 0.0;
@@ -252,9 +247,6 @@ collections {
                rel2.offset: -30 0;
                align: 1.0 0.0;
                FIXED_SIZE(42, 42);
-               params {
-                  string: "icon" "dialog-information";
-               }
             }
             desc { "hidden";
                inherit: "default";

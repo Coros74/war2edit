@@ -51,10 +51,15 @@ for ((i=0; i<${#queue[@]}; i++)); do
     fi
   done < <(objdump -p "$file" | sed -n 's/^[[:space:]]*DLL Name: //p')
 done
+# Some EFL loaders derive module paths from the DLL location; on Windows
+# the DLLs live in bin, not lib. Include both layouts for relocation.
+for dir in ecore_evas evas edje; do
+  if [[ -d "$stage/lib/$dir" ]]; then cp -r "$stage/lib/$dir" "$stage/bin/"; fi
+done
 cp COPYING "$stage/COPYING"
 cat > "$stage/README.txt" <<'README'
 War2Edit for Windows x64
-Extract the entire folder and run War2Edit.cmd (or bin\war2edit.exe).
+Extract the entire folder and run War2Edit.cmd.
 No MSYS2 installation is required. Keep bin, lib and share together.
 README
 # Explicit prefix override also makes launching from arbitrary working

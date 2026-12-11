@@ -33,6 +33,7 @@ jobs:
           install: >-
             git
             mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gdb
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-pkgconf
@@ -56,10 +57,11 @@ jobs:
           done
           pkg-config --cflags --libs pud war2
       - name: Build and package
+        id: bundle
         run: |
           set -euo pipefail
           prefix="$(cygpath -m "$MINGW_PREFIX")"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_FLAGS=-fcommon -DWAR2EDIT_BUILD_TESTS=ON
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_FLAGS=-fcommon -DWAR2EDIT_BUILD_TESTS=ON
           cmake --build build --parallel
           mkdir -p dist/War2Edit
           cmake --install build --prefix "$(cygpath -m "$PWD/dist/War2Edit")"
@@ -85,12 +87,36 @@ jobs:
           $env:WAR2EDIT_REGRESSION_DIR = ($env:RUNNER_TEMP -replace '\\','/') + '/war2edit-regression'
           New-Item -ItemType Directory -Force $env:WAR2EDIT_REGRESSION_DIR | Out-Null
           $exe = Join-Path $portable 'bin\war2edit.exe'
-          $p = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\war2edit-stdout.log" -RedirectStandardError "$env:RUNNER_TEMP\war2edit-stderr.log"
-          if (!$p.WaitForExit(180000)) { $p.Kill(); throw 'Windows regression runner timed out' }
+          # Remove the build machine's original runtime resources from search paths.
+          $msys = Join-Path $env:RUNNER_TEMP 'msys64/ucrt64'
+          $hidden = @()
+          try {
+            foreach ($dir in 'lib','share') {
+              $source = Join-Path $msys $dir
+              if (Test-Path $source) {
+                Rename-Item $source "$dir-disabled"
+                $hidden += $dir
+              }
+            }
+            $p = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP\war2edit-stdout.log" -RedirectStandardError "$env:RUNNER_TEMP\war2edit-stderr.log"
+            if (!$p.WaitForExit(90000)) { $p.Kill(); throw 'Windows regression runner timed out' }
+          } finally {
+            foreach ($dir in $hidden) { Rename-Item (Join-Path $msys "$dir-disabled") $dir }
+          }
           Get-Content "$env:RUNNER_TEMP\war2edit-stdout.log"
           Get-Content "$env:RUNNER_TEMP\war2edit-stderr.log"
-          if ($p.ExitCode -ne 0) { throw "Windows regression runner failed: $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) {
+            # Capture a useful stack trace on real native Windows crashes.
+            $env:WAR2EDIT_REGRESSION_DIR += '-debug'
+            New-Item -ItemType Directory -Force $env:WAR2EDIT_REGRESSION_DIR | Out-Null
+            $gdb = Join-Path $msys 'bin/gdb.exe'
+            if (Test-Path $gdb) {
+              & $gdb -q -batch -ex 'set pagination off' -ex run -ex 'bt full' --args $exe
+            }
+            throw "Windows regression runner failed: $($p.ExitCode)"
+          }
       - name: Upload portable Windows artifact
+        if: steps.bundle.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: War2Edit-Windows-x64-portable
