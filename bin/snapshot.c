@@ -63,6 +63,7 @@ _snapshot_delayed_cb(void *data)
    Editor *const ed = data;
    Snapshot *shot;
 
+   ed->snapshot.timer = NULL;
    DBG("Doing snapshot");
    snapshot_force_push(ed);
    if (ed->snapshot.redos)
@@ -188,10 +189,16 @@ snapshot_del(Editor *ed)
 {
    Snapshot *shot;
 
+   if (ed->snapshot.timer) ecore_timer_del(ed->snapshot.timer);
    free(ed->snapshot.buffer);
    EINA_INLIST_FREE(ed->snapshot.items, shot)
      {
         ed->snapshot.items = eina_inlist_remove(ed->snapshot.items, EINA_INLIST_GET(shot));
+        snapshot_free(shot);
+     }
+   EINA_INLIST_FREE(ed->snapshot.redos, shot)
+     {
+        ed->snapshot.redos = eina_inlist_remove(ed->snapshot.redos, EINA_INLIST_GET(shot));
         snapshot_free(shot);
      }
 }
@@ -211,7 +218,7 @@ snapshot_push_done(Editor *ed)
     */
    if (++ed->snapshot.requests == 1)
      {
-        ecore_timer_add(1.0, _snapshot_delayed_cb, ed);
+        ed->snapshot.timer = ecore_timer_add(1.0, _snapshot_delayed_cb, ed);
      }
    DBG("Trigerring snapshot");
 }

@@ -150,7 +150,8 @@ elm_main(int    argc,
    if (regression_dir)
      {
         extern int editor_regression_run(const char *dir);
-        return editor_regression_run(regression_dir);
+        ret = editor_regression_run(regression_dir);
+        goto modules_shutdown;
      }
 #endif
 

@@ -129,6 +129,7 @@ struct _Editor
 
    Evas_Object *radio_units_reset;
    Evas_Object *pop;
+   Ecore_Timer *notif_timer;
 
 
    Eina_Array  *orc_menus;
@@ -140,6 +141,7 @@ struct _Editor
       uint8_t *buffer;
       size_t buf_len;
       int requests;
+      Ecore_Timer *timer;
    } snapshot;
 
    Elm_Object_Item *gen_group_players[8];

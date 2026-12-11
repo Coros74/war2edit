@@ -43,6 +43,8 @@ static Editor *_focused = NULL;
 static Elm_Genlist_Item_Class *_itcg = NULL;
 static Elm_Genlist_Item_Class *_itc = NULL;
 static Ecore_Event_Handler *_handler = NULL;
+static void _editor_layout_resize_cb(void *data, Evas *evas,
+                                     Evas_Object *win, void *event);
 
 
 /*============================================================================*
@@ -372,9 +374,15 @@ editor_free(Editor *ed)
 {
    EINA_SAFETY_ON_NULL_RETURN(ed);
 
+   if (_focused == ed) _focused = NULL;
+   if (ed->notif_timer) ecore_timer_del(ed->notif_timer);
    editor_file_selector_close(ed);
    if (ed->inwin) editor_inwin_dismiss(ed);
    _editors = eina_list_remove(_editors, ed);
+   evas_event_callback_del_full(evas_object_evas_get(ed->win),
+                                EVAS_CALLBACK_CANVAS_FOCUS_IN, _focus_in_cb, ed);
+   evas_object_event_callback_del_full(ed->win, EVAS_CALLBACK_RESIZE, _editor_layout_resize_cb, ed);
+   evas_object_smart_callback_del_full(ed->scroller, "scroll", _scroll_cb, ed);
    cell_matrix_free(ed->cells);
    pud_close(ed->pud);
    minimap_del(ed);
@@ -693,7 +701,7 @@ editor_new(const char   *pud_file,
    /* Create window and set callbacks */
    ed->win = elm_win_util_standard_add("win-editor", "war2edit");
    EINA_SAFETY_ON_NULL_GOTO(ed->win, err_free);
-   elm_win_autodel_set(ed->win, EINA_TRUE);
+   elm_win_autodel_set(ed->win, EINA_FALSE);
    elm_win_focus_highlight_enabled_set(ed->win, EINA_FALSE);
    evas_object_smart_callback_add(ed->win, "delete,request", _win_del_cb, ed);
    evas_object_resize(ed->win, 1200, 720);
@@ -1335,6 +1343,7 @@ _dismiss_notif_cb(void *data)
 {
    Editor *const ed = data;
 
+   ed->notif_timer = NULL;
    elm_layout_signal_emit(ed->lay, "war2edit,notif,hide", "war2edit");
    return ECORE_CALLBACK_CANCEL;
 }
@@ -1354,7 +1363,8 @@ editor_notif_send(Editor *ed,
    elm_layout_text_set(ed->lay, "war2edit.main.notif", buf);
    elm_layout_signal_emit(ed->lay, "war2edit,notif,show", "war2edit");
 
-   ecore_timer_add(5.0, _dismiss_notif_cb, ed);
+   if (ed->notif_timer) ecore_timer_del(ed->notif_timer);
+   ed->notif_timer = ecore_timer_add(5.0, _dismiss_notif_cb, ed);
 }
 
 unsigned int
