@@ -23,6 +23,15 @@
 #ifndef _MINIMAP_H_
 #define _MINIMAP_H_
 
+typedef enum
+{
+   MINIMAP_BOTTOM_LEFT,
+   MINIMAP_BOTTOM_RIGHT,
+   MINIMAP_TOP_LEFT,
+   MINIMAP_TOP_RIGHT,
+   MINIMAP_CORNER_COUNT
+} Minimap_Corner;
+
 Eina_Bool minimap_add(Editor *ed);
 void minimap_del(Editor *ed);
 Eina_Bool minimap_update(Editor *ed, unsigned int x, unsigned int y);
@@ -49,7 +58,14 @@ minimap_view_move(Editor    *ed,
 
 void minimap_view_resize(Editor *ed, unsigned int w, unsigned int h);
 void minimap_show(Editor *ed);
+void minimap_menu_show(Editor *ed, int x, int y);
 Eina_Bool minimap_reload(Editor *ed);
+
+#ifdef WAR2EDIT_BUILD_TESTS
+void minimap_test_click(Editor *ed, int x, int y);
+void minimap_test_choose(Editor *ed, Minimap_Corner corner);
+void minimap_test_toggle(Editor *ed);
+#endif
 
 unsigned char *
 minimap_pixels_get(const Editor *ed,

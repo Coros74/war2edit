@@ -115,6 +115,7 @@ _handler_key_cb(void *data EINA_UNUSED,
         elm_menu_close(ed->unitsmenu);
         elm_menu_close(ed->playersmenu);
         elm_menu_close(ed->propertiesmenu);
+        if (ed->minimap.menu) elm_menu_close(ed->minimap.menu);
      }
    else if (!strcmp(ev->keyname, "Delete") || !strcmp(ev->keyname, "BackSpace"))
      {
@@ -181,6 +182,7 @@ _scroll_cb(void        *data,
 {
    Editor *const ed = data;
    bitmap_minimap_view_resize(ed);
+   bitmap_cursor_position_update(ed);
 }
 
 static void
@@ -578,12 +580,12 @@ _toolbar_command_cb(void *data, Evas_Object *bar, void *event)
         evas_smart_objects_calculate(evas_object_evas_get(ed->win));
         break;
       case CMD_MINIMAP:
-        ed->minimap_hidden = !ed->minimap_hidden;
-        edje_object_signal_emit(ed->edje, ed->minimap_hidden ?
-                               "war2edit,minimap,collapse" : "war2edit,minimap,expand", "war2edit");
-        edje_object_message_signal_process(ed->edje);
-        edje_object_calc_force(ed->edje);
-        break;
+        {
+           int x, y, h;
+           evas_object_geometry_get(button, &x, &y, NULL, &h);
+           minimap_menu_show(ed, x, y + h);
+           break;
+        }
       case CMD_UNIT_LIST:
         ed->unit_list_visible = !ed->unit_list_visible;
         edje_object_signal_emit(ed->edje, ed->unit_list_visible ?
@@ -640,7 +642,7 @@ _command_toolbar_add(Editor *ed)
    ed->playersmenu_btn = BUTTON(CMD_PLAYERS, "players", "Players", "players.png", "Choose the active player");
    GROUP("View");
    ed->tileselector = BUTTON(CMD_TERRAIN, "terrain", "Hide terrain", "tools.png", "Show or hide terrain and brush controls");
-   BUTTON(CMD_MINIMAP, "minimap", "Minimap", "window-new", "Show or hide the minimap");
+   BUTTON(CMD_MINIMAP, "minimap", "Minimap", "window-new", "Show, hide, or move the minimap to another corner");
    BUTTON(CMD_UNIT_LIST, "unitlist", "Unit list", "view-list-compact", "Show or hide the map unit list");
    BUTTON(CMD_ABOUT, "about", "About", "help-about", "Show War2Edit version and credits");
 #undef BUTTON
@@ -1594,6 +1596,8 @@ editor_inwin_set(Editor        *ed,
    elm_box_horizontal_set(vbox, EINA_FALSE);
    evas_object_size_hint_weight_set(vbox, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
    evas_object_size_hint_align_set(vbox, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   Eina_Bool compact = !strcmp(style, "compact");
+   if (compact) evas_object_size_hint_padding_set(obj, 8, 8, 8, 8);
    elm_box_pack_start(vbox, obj);
    evas_object_show(vbox);
 
@@ -1601,8 +1605,11 @@ editor_inwin_set(Editor        *ed,
    hbox = elm_box_add(vbox);
    elm_box_horizontal_set(hbox, EINA_TRUE);
    evas_object_size_hint_weight_set(hbox, EVAS_HINT_EXPAND, 0.0);
-   elm_box_pack_end(vbox, hbox);
-   evas_object_show(hbox);
+   if (!compact || ok_label || ok_smart_cb || cancel_label || cancel_smart_cb)
+     {
+        elm_box_pack_end(vbox, hbox);
+        evas_object_show(hbox);
+     }
 
    /* Create button */
    if (ok_label || ok_smart_cb)
@@ -1633,13 +1640,15 @@ editor_inwin_set(Editor        *ed,
    evas_object_data_set(ed->inwin, "dialog_root", vbox);
    evas_object_raise(vbox);
    bitmap_cursor_visibility_set(ed, EINA_FALSE);
-   int w = !strcmp(style, "minimal") ? 640 : 900;
-   int h = !strcmp(style, "minimal") ? 520 : 640;
+   int w = compact ? 180 : !strcmp(style, "minimal") ? 640 : 900;
+   int h = compact ? 80 : !strcmp(style, "minimal") ? 520 : 640;
    evas_smart_objects_calculate(evas_object_evas_get(ed->inwin));
    Evas_Coord min_w, min_h;
    evas_object_size_hint_min_get(vbox, &min_w, &min_h);
    if (min_w > w) w = min_w;
    if (min_h > h) h = min_h;
+   if (compact)
+     evas_object_size_hint_min_set(ed->inwin, w, h);
    evas_object_resize(ed->inwin, w, h);
    _dialog_resize_cb(NULL, NULL, ed->inwin, NULL);
    evas_object_show(ed->inwin);

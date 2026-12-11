@@ -141,10 +141,33 @@ collections {
          swallow { "war2edit.main.minimap";
             desc { "default";
                rel.to: "war2edit.main.contents";
+               rel1.relative: 0.0 1.0;
                rel2.relative: 0.0 1.0;
+               rel1.offset: 4 -21;
+               rel2.offset: 4 -21;
                align: 0.0 1.0;
-               rel2.offset: 0 -21;
                fixed: 1 1;
+            }
+            desc { "top_left"; inherit: "default";
+               rel1.relative: 0.0 0.0;
+               rel2.relative: 0.0 0.0;
+               rel1.offset: 4 4;
+               rel2.offset: 4 4;
+               align: 0.0 0.0;
+            }
+            desc { "bottom_right"; inherit: "default";
+               rel1.to_x: "sidepanel_bg";
+               rel2.to_x: "sidepanel_bg";
+               rel1.offset: -4 -21;
+               rel2.offset: -4 -21;
+               align: 1.0 1.0;
+            }
+            desc { "top_right"; inherit: "top_left";
+               rel1.to_x: "sidepanel_bg";
+               rel2.to_x: "sidepanel_bg";
+               rel1.offset: -4 4;
+               rel2.offset: -4 4;
+               align: 1.0 0.0;
             }
             desc { "minimap_hidden";
                inherit: "default";
@@ -275,20 +298,27 @@ collections {
          program { signal: "war2edit,minimap,expand"; source: "war2edit";
             action: STATE_SET "default";
             target: "minimap_bg";
-            target: "war2edit.main.minimap";
-            after: "minimap,open";
          }
-         program { name: "minimap,open";
-            action: SIGNAL_EMIT "war2edit,minimap,show" "war2edit";
+         program { signal: "war2edit,minimap,bottom-left"; source: "war2edit";
+            action: STATE_SET "default";
+            target: "war2edit.main.minimap";
+         }
+         program { signal: "war2edit,minimap,bottom-right"; source: "war2edit";
+            action: STATE_SET "bottom_right";
+            target: "war2edit.main.minimap";
+         }
+         program { signal: "war2edit,minimap,top-left"; source: "war2edit";
+            action: STATE_SET "top_left";
+            target: "war2edit.main.minimap";
+         }
+         program { signal: "war2edit,minimap,top-right"; source: "war2edit";
+            action: STATE_SET "top_right";
+            target: "war2edit.main.minimap";
          }
          program { signal: "war2edit,minimap,collapse"; source: "war2edit";
             action: STATE_SET "minimap_hidden";
             target: "minimap_bg";
             target: "war2edit.main.minimap";
-            after: "minimap,close";
-         }
-         program { name: "minimap,close";
-            action: SIGNAL_EMIT "war2edit,minimap,hide" "war2edit";
          }
          program { signal: "war2edit,sidepanel,show"; source: "war2edit";
             action: STATE_SET "menu_toggled";

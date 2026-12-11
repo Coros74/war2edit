@@ -641,8 +641,8 @@ bitmap_minimap_view_resize(Editor *ed)
    cx = rintf((float)rx / wf);
    cy = rintf((float)ry / hf);
 
-   minimap_view_move(ed, cx, cy, EINA_FALSE);
    minimap_view_resize(ed, cw, ch);
+   minimap_view_move(ed, cx, cy, EINA_FALSE);
 }
 
 static void
@@ -1758,26 +1758,32 @@ bitmap_cursor_visibility_get(const Editor *ed)
 }
 
 void
-bitmap_cursor_move(Editor *ed,
-                   int     cx,
-                   int     cy)
+bitmap_cursor_position_update(Editor *ed)
 {
    Edje_Message_Int_Set *msg;
    int ox, oy;
 
-   if ((ed->bitmap.cx == cx) && (ed->bitmap.cy == cy)) return;
-   ed->bitmap.cx = cx;
-   ed->bitmap.cy = cy;
-
+   if (!ed->bitmap.img) return;
    elm_scroller_region_get(ed->scroller, &ox, &oy, NULL, NULL);
 
    msg = alloca(sizeof(*msg) + (sizeof(int) * 2));
    msg->count = 2;
-   msg->val[0] = cx * ed->bitmap.cell_w - ox;
-   msg->val[1] = cy * ed->bitmap.cell_h - oy;
+   msg->val[0] = ed->bitmap.cx * ed->bitmap.cell_w - ox;
+   msg->val[1] = ed->bitmap.cy * ed->bitmap.cell_h - oy;
 
    edje_object_message_send(ed->edje,
                             EDJE_MESSAGE_INT_SET, MSG_POS_ID, msg);
+}
+
+void
+bitmap_cursor_move(Editor *ed,
+                   int     cx,
+                   int     cy)
+{
+   if ((ed->bitmap.cx == cx) && (ed->bitmap.cy == cy)) return;
+   ed->bitmap.cx = cx;
+   ed->bitmap.cy = cy;
+   bitmap_cursor_position_update(ed);
 }
 
 void

@@ -241,12 +241,65 @@ toolbar_regression(Editor *ed)
    REQUIRE(w + layout_x == x + 64 - scroll_x && h + layout_y == y + 96 - scroll_y);
 
    Evas_Object *minimap = evas_object_name_find(canvas, "war2edit.command.minimap");
-   elm_toolbar_item_selected_set(evas_object_data_get(minimap, "command_item"), EINA_TRUE);
+   Elm_Object_Item *minimap_item = evas_object_data_get(minimap, "command_item");
+   elm_toolbar_item_selected_set(minimap_item, EINA_TRUE);
+   toolbar_pump();
+   REQUIRE(ed->minimap.menu && evas_object_visible_get(ed->minimap.menu));
+   REQUIRE(!strcmp(elm_object_item_text_get(elm_menu_first_item_get(ed->minimap.menu)),
+                   "Hide minimap"));
+   minimap_test_toggle(ed);
    toolbar_pump();
    REQUIRE(ed->minimap_hidden && !evas_object_visible_get(ed->minimap.rect));
-   elm_toolbar_item_selected_set(evas_object_data_get(minimap, "command_item"), EINA_TRUE);
+   elm_toolbar_item_selected_set(minimap_item, EINA_TRUE);
+   toolbar_pump();
+   REQUIRE(!strcmp(elm_object_item_text_get(elm_menu_first_item_get(ed->minimap.menu)),
+                   "Show minimap"));
+   minimap_test_toggle(ed);
    toolbar_pump();
    REQUIRE(!ed->minimap_hidden && evas_object_visible_get(ed->minimap.rect));
+
+   int baseline_x = -1, baseline_y = -1;
+   evas_object_geometry_get(ed->scroller, &x, &y, &w, &h);
+   for (Minimap_Corner corner = MINIMAP_BOTTOM_LEFT; corner < MINIMAP_CORNER_COUNT; ++corner)
+     {
+        int mx, my, mw, mh, vx, vy, vw, vh, sx, sy, sw, sh;
+        Eina_Bool right = corner == MINIMAP_BOTTOM_RIGHT || corner == MINIMAP_TOP_RIGHT;
+        Eina_Bool top = corner == MINIMAP_TOP_LEFT || corner == MINIMAP_TOP_RIGHT;
+        elm_scroller_region_get(ed->scroller, NULL, NULL, &sw, &sh);
+        elm_scroller_region_show(ed->scroller, 0, 0, sw, sh);
+        minimap_test_choose(ed, corner);
+        toolbar_pump();
+        evas_object_geometry_get(ed->minimap.map, &mx, &my, &mw, &mh);
+        evas_object_geometry_get(ed->minimap.rect, &vx, &vy, &vw, &vh);
+        fprintf(stderr, "Minimap corner %d viewport %d,%d %dx%d, image %d,%d %dx%d\n",
+                corner, vx, vy, vw, vh, mx, my, mw, mh);
+        REQUIRE(mw > 0 && mh > 0 && mx >= x && mx + mw <= x + w);
+        REQUIRE(my >= y && my + mh <= y + h);
+        REQUIRE(right ? mx > x + w/2 : mx < x + 16);
+        REQUIRE(top ? my < y + 16 : my + mh > y + h - 40);
+        REQUIRE(vx >= mx && vy >= my && vx + vw <= mx + mw && vy + vh <= my + mh);
+
+        /* The same image-relative click must pan identically in all corners. */
+        minimap_test_click(ed, mx + (3 * mw) / 4, my + (3 * mh) / 4);
+        toolbar_pump();
+        elm_scroller_region_get(ed->scroller, &sx, &sy, NULL, NULL);
+        int cx, cy;
+        edje_object_message_signal_process(ed->edje);
+        edje_object_part_geometry_get(ed->edje, "cursor", &cx, &cy, NULL, NULL);
+        REQUIRE(cx + layout_x == x + 64 - sx && cy + layout_y == y + 96 - sy);
+        if (corner == MINIMAP_BOTTOM_LEFT)
+          {
+             baseline_x = sx;
+             baseline_y = sy;
+             REQUIRE(baseline_y > 0);
+          }
+        else
+          REQUIRE(sx == baseline_x && sy == baseline_y);
+     }
+   minimap_test_toggle(ed);
+   minimap_test_toggle(ed);
+   REQUIRE(!ed->minimap_hidden && ed->minimap.corner == MINIMAP_TOP_RIGHT);
+   fprintf(stderr, "PASS: all four minimap corners, click navigation, and visibility\n");
    Evas_Object *list = evas_object_name_find(canvas, "war2edit.command.unitlist");
    elm_toolbar_item_selected_set(evas_object_data_get(list, "command_item"), EINA_TRUE);
    toolbar_pump();
@@ -362,8 +415,8 @@ start_location_regression(const char *input)
    return EXIT_SUCCESS;
 }
 
-/* Open through the same unit properties entry point as a right-click, then
- * trigger the widget signals used by the buttons and the entry's Return key. */
+/* Exercise the actual resource controls and ensure the compact dialog
+ * starts at its content size rather than the old 640x520 preset. */
 static int
 unit_properties_regression(const char *input, const char *dir)
 {
@@ -377,69 +430,136 @@ unit_properties_regression(const char *input, const char *dir)
    REQUIRE(editor_unit_ref(ed, x, y, UNIT_BELOW));
    unsigned int count = ed->pud->units_count;
 
-   /* A non-anchor tile must open the same mine with its current amount. */
    unitselector_show(ed, x + 1, y + 1);
    REQUIRE(ed->inwin && !strcmp(elm_win_title_get(ed->inwin), "Unit Properties"));
    Evas *canvas = evas_object_evas_get(ed->inwin);
+   Evas_Object *slider = evas_object_name_find(canvas, "war2edit.unitprops.slider");
    Evas_Object *amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
+   Evas_Object *minus = evas_object_name_find(canvas, "war2edit.unitprops.minus");
+   Evas_Object *plus = evas_object_name_find(canvas, "war2edit.unitprops.plus");
    Evas_Object *ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
    Evas_Object *cancel = evas_object_name_find(canvas, "war2edit.unitprops.cancel");
-   REQUIRE(amount && ok && cancel);
-   REQUIRE(!strcmp(elm_entry_entry_get(amount), "60000"));
+   REQUIRE(slider && amount && minus && plus && ok && cancel);
+   REQUIRE(elm_slider_value_get(slider) == 24.0);
+   REQUIRE(!strcmp(elm_object_text_get(amount), "Amount: 60,000"));
+   double lo, hi;
+   elm_slider_min_max_get(slider, &lo, &hi);
+   REQUIRE(lo == 1.0 && hi == 255.0);
    toolbar_pump();
-   REQUIRE(evas_object_visible_get(amount) && evas_object_visible_get(ok) &&
-           evas_object_visible_get(cancel));
+   int dw, dh;
+   evas_object_geometry_get(ed->inwin, NULL, NULL, &dw, &dh);
+   fprintf(stderr, "Compact resource dialog: %dx%d\n", dw, dh);
+   REQUIRE(dw >= 220 && dw < 640 && dh >= 100 && dh < 340);
+   Evas_Object *controls[] = {slider, amount, minus, plus, ok, cancel};
+   for (unsigned int k = 0; k < EINA_C_ARRAY_LENGTH(controls); ++k)
+     {
+        int xx, yy, ww, hh;
+        evas_object_geometry_get(controls[k], &xx, &yy, &ww, &hh);
+        fprintf(stderr, "Resource control %s: %d,%d %dx%d\n",
+                evas_object_name_get(controls[k]), xx, yy, ww, hh);
+        REQUIRE(evas_object_visible_get(controls[k]) && ww > 0 && hh > 0 &&
+                xx >= 0 && yy >= 0 && xx + ww <= dw && yy + hh <= dh);
+     }
 
-   elm_entry_entry_set(amount, "75000");
-   evas_object_smart_callback_call(amount, "changed,user", NULL);
+   /* Arrows change one step, the thumb snaps a fractional drag, and
+    * cancellation leaves the map's resource value unchanged. */
+   evas_object_smart_callback_call(plus, "clicked", NULL);
+   REQUIRE(elm_slider_value_get(slider) == 25.0);
+   REQUIRE(!strcmp(elm_object_text_get(amount), "Amount: 62,500"));
+   evas_object_smart_callback_call(minus, "clicked", NULL);
+   REQUIRE(elm_slider_value_get(slider) == 24.0);
+   elm_slider_value_set(slider, 30.7);
+   evas_object_smart_callback_call(slider, "changed", NULL);
+   REQUIRE(elm_slider_value_get(slider) == 31.0);
+   REQUIRE(!strcmp(elm_object_text_get(amount), "Amount: 77,500"));
    REQUIRE(ed->cells[y][x].alter_below == 24 && ed->saved);
    evas_object_smart_callback_call(cancel, "clicked", NULL);
    REQUIRE(!ed->inwin && ed->cells[y][x].alter_below == 24 && ed->saved);
 
-   /* Invalid values must never be rounded or partially committed. */
    unitselector_show(ed, x, y);
    REQUIRE(ed->inwin);
    canvas = evas_object_evas_get(ed->inwin);
+   slider = evas_object_name_find(canvas, "war2edit.unitprops.slider");
    amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
-   ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
-   Evas_Object *status = evas_object_name_find(canvas, "war2edit.unitprops.status");
-   REQUIRE(amount && ok && status);
-   elm_entry_entry_set(amount, "77501");
-   evas_object_smart_callback_call(ok, "clicked", NULL);
-   REQUIRE(ed->inwin && ed->cells[y][x].alter_below == 24 && ed->saved);
-   REQUIRE(elm_object_text_get(status) && *elm_object_text_get(status));
-
-   elm_entry_entry_set(amount, "77500");
-   evas_object_smart_callback_call(amount, "activated", NULL);
-   REQUIRE(!ed->inwin && !ed->saved && ed->cells[y][x].alter_below == 31);
-   REQUIRE(ed->cells[y + 1][x + 1].alter_below == 31);
+   minus = evas_object_name_find(canvas, "war2edit.unitprops.minus");
+   plus = evas_object_name_find(canvas, "war2edit.unitprops.plus");
+   REQUIRE(slider && amount && minus && plus);
+   elm_slider_value_set(slider, 1.0);
+   evas_object_smart_callback_call(slider, "changed", NULL);
+   REQUIRE(elm_object_disabled_get(minus) && !elm_object_disabled_get(plus));
+   REQUIRE(!strcmp(elm_object_text_get(amount), "Amount: 2,500"));
+   elm_slider_value_set(slider, 255.0);
+   evas_object_smart_callback_call(slider, "changed", NULL);
+   REQUIRE(!elm_object_disabled_get(minus) && elm_object_disabled_get(plus));
+   REQUIRE(!strcmp(elm_object_text_get(amount), "Amount: 637,500"));
+   evas_object_smart_callback_call(minus, "clicked", NULL);
+   REQUIRE(elm_slider_value_get(slider) == 254.0);
+   evas_object_smart_callback_call(plus, "clicked", NULL);
+   REQUIRE(elm_slider_value_get(slider) == 255.0);
+   /* Feed Return to the focused slider, invoking the real keyboard path. */
+   elm_object_focus_set(slider, EINA_TRUE);
+   evas_object_focus_set(slider, EINA_TRUE);
+   evas_event_feed_key_down(canvas, "Return", "Return", "\r", "\r", 0, NULL);
+   if (ed->inwin) evas_event_feed_key_up(canvas, "Return", "Return", "\r", "\r", 0, NULL);
+   toolbar_pump();
+   REQUIRE(!ed->inwin && !ed->saved && ed->cells[y][x].alter_below == 255);
+   REQUIRE(ed->cells[y + 1][x + 1].alter_below == 255);
 
    unitselector_show(ed, x, y);
    REQUIRE(ed->inwin);
    canvas = evas_object_evas_get(ed->inwin);
+   slider = evas_object_name_find(canvas, "war2edit.unitprops.slider");
    amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
    ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
-   REQUIRE(amount && ok && !strcmp(elm_entry_entry_get(amount), "77500"));
-   elm_entry_entry_set(amount, "95000");
+   REQUIRE(slider && ok && !strcmp(elm_object_text_get(amount), "Amount: 637,500"));
    evas_object_smart_callback_call(ok, "clicked", NULL);
-   REQUIRE(!ed->inwin && ed->cells[y][x].alter_below == 38);
+   REQUIRE(!ed->inwin && ed->cells[y][x].alter_below == 255);
+
+   /* The same slider must be offered for the oil patch. */
+   const unsigned int ox = 15, oy = 20;
+   const unsigned int ow = pud_unit_size_get(PUD_UNIT_OIL_PATCH);
+   REQUIRE(bitmap_unit_set(ed, PUD_UNIT_OIL_PATCH, PUD_PLAYER_NEUTRAL, 0,
+                           ox, oy, ow, ow, 10) == UNIT_BELOW);
+   REQUIRE(editor_unit_ref(ed, ox, oy, UNIT_BELOW));
+   ++count;
+   unitselector_show(ed, ox, oy);
+   REQUIRE(ed->inwin);
+   canvas = evas_object_evas_get(ed->inwin);
+   slider = evas_object_name_find(canvas, "war2edit.unitprops.slider");
+   amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
+   ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
+   REQUIRE(slider && amount && ok && !strcmp(elm_object_text_get(amount), "Amount: 25,000"));
+   elm_slider_value_set(slider, 1.0);
+   evas_object_smart_callback_call(slider, "changed", NULL);
+   evas_object_smart_callback_call(ok, "clicked", NULL);
+   REQUIRE(!ed->inwin && ed->cells[oy][ox].alter_below == 1);
 
    char path[PATH_MAX];
    snprintf(path, sizeof(path), "%s/unit-properties.pud", dir);
    REQUIRE(editor_save(ed, path));
    Pud *readback = pud_open(path, PUD_OPEN_MODE_R);
    REQUIRE(readback && readback->units_count == count);
-   Eina_Bool saved_value = EINA_FALSE;
-   for (unsigned int i = 0; i < readback->units_count; ++i)
+   Eina_Bool gold_ok = EINA_FALSE, oil_ok = EINA_FALSE;
+   for (unsigned int k = 0; k < readback->units_count; ++k)
      {
-        const Pud_Unit_Info *u = &readback->units[i];
-        if (u->x == x && u->y == y && u->type == PUD_UNIT_GOLD_MINE)
-          saved_value = (u->alter == 38);
+        const Pud_Unit_Info *u = &readback->units[k];
+        if (u->x == x && u->y == y && u->type == PUD_UNIT_GOLD_MINE) gold_ok = u->alter == 255;
+        if (u->x == ox && u->y == oy && u->type == PUD_UNIT_OIL_PATCH) oil_ok = u->alter == 1;
      }
    pud_close(readback);
-   REQUIRE(saved_value);
+   REQUIRE(gold_ok && oil_ok);
+
+   /* A standard unit without resources opens an even smaller dialog. */
+   unitselector_show(ed, 2, 1);
+   REQUIRE(ed->inwin);
+   toolbar_pump();
+   int unit_w, unit_h;
+   evas_object_geometry_get(ed->inwin, NULL, NULL, &unit_w, &unit_h);
+   fprintf(stderr, "Compact ordinary unit dialog: %dx%d\n", unit_w, unit_h);
+   REQUIRE(unit_w < 640 && unit_h < 340);
+   editor_inwin_dismiss(ed);
    editor_free(ed);
-   fprintf(stderr, "PASS: unit properties stage changes, validate resource steps, commit on OK/Enter, and save exact amount\n");
+   fprintf(stderr, "PASS: stepped resource sliders, compact dialogs, Cancel/Enter/OK and exact min/max PUD round-trip\n");
    return EXIT_SUCCESS;
 }
 

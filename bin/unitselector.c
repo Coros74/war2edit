@@ -21,25 +21,24 @@
  */
 
 #include "war2edit.h"
-#include <ctype.h>
-#include <errno.h>
 
 #define RESOURCE_STEP 2500u
-#define RESOURCE_MAX 490000u
+#define RESOURCE_MAX_STEPS 255u
 
 typedef struct
 {
    Unit layer;
    Pud_Unit unit;
    unsigned int x, y, player;
-   uint16_t alter;
-   Evas_Object *owners, *amount;
+   uint16_t alter, pending_alter;
+   Evas_Object *owners, *slider, *amount, *minus, *plus;
+   Eina_Bool updating;
 } Unit_Edit;
 
 typedef struct
 {
    Editor *ed;
-   Evas_Object *status, *first_entry;
+   Evas_Object *first_slider;
    unsigned int count;
    Unit_Edit units[3];
 } Unit_Properties;
@@ -59,26 +58,61 @@ _dialog_cancel(void *data, Evas_Object *obj EINA_UNUSED,
    editor_inwin_dismiss(ed);
 }
 
-static Eina_Bool
-_resource_read(const Unit_Edit *edit, uint16_t *amount)
+/* Keep the value label and arrows in sync; slider coordinates are stored
+ * as PUD resource units, never arbitrary currency amounts. An old map with
+ * an out-of-range resource value keeps it until the user edits it. */
+static void
+_resource_display(Unit_Edit *edit)
 {
-   const char *begin = elm_entry_entry_get(edit->amount);
-   while (begin && isspace((unsigned char)*begin)) ++begin;
-   if (!begin || !isdigit((unsigned char)*begin)) return EINA_FALSE;
+   unsigned int n = (unsigned int)edit->pending_alter * RESOURCE_STEP;
+   unsigned int thumb = edit->pending_alter;
+   char text[80];
+   if (n >= 1000000u)
+     snprintf(text, sizeof(text), "Amount: %u,%03u,%03u", n / 1000000u, (n / 1000u) % 1000u, n % 1000u);
+   else if (n >= 1000u)
+     snprintf(text, sizeof(text), "Amount: %u,%03u", n / 1000u, n % 1000u);
+   else
+     snprintf(text, sizeof(text), "Amount: %u", n);
+   elm_object_text_set(edit->amount, text);
+   if (thumb < 1) thumb = 1;
+   if (thumb > RESOURCE_MAX_STEPS) thumb = RESOURCE_MAX_STEPS;
+   edit->updating = EINA_TRUE;
+   elm_slider_value_set(edit->slider, (double)thumb);
+   edit->updating = EINA_FALSE;
+   elm_object_disabled_set(edit->minus, edit->pending_alter <= 1);
+   elm_object_disabled_set(edit->plus, edit->pending_alter >= RESOURCE_MAX_STEPS);
+}
 
-   errno = 0;
-   char *end;
-   const unsigned long total = strtoul(begin, &end, 10);
-   while (isspace((unsigned char)*end)) ++end;
-   if (errno == ERANGE || *end || total % RESOURCE_STEP) return EINA_FALSE;
+static void
+_resource_changed(void *data, Evas_Object *obj, void *event EINA_UNUSED)
+{
+   Unit_Edit *edit = data;
+   if (edit->updating) return;
+   unsigned int step = (unsigned int)(elm_slider_value_get(obj) + 0.5);
+   if (step < 1) step = 1;
+   if (step > RESOURCE_MAX_STEPS) step = RESOURCE_MAX_STEPS;
+   edit->pending_alter = step;
+   _resource_display(edit);
+}
 
-   /* Preserve the exact original amount, even for legacy maps that
-    * exceed the usual editor range. New amounts must fit that range. */
-   if (total != (unsigned long)edit->alter * RESOURCE_STEP &&
-       (total < RESOURCE_STEP || total > RESOURCE_MAX))
-     return EINA_FALSE;
-   *amount = (uint16_t)(total / RESOURCE_STEP);
-   return EINA_TRUE;
+static void
+_resource_minus(void *data, Evas_Object *obj EINA_UNUSED, void *event EINA_UNUSED)
+{
+   Unit_Edit *edit = data;
+   if (edit->pending_alter > RESOURCE_MAX_STEPS)
+     edit->pending_alter = RESOURCE_MAX_STEPS;
+   else if (edit->pending_alter > 1)
+     --edit->pending_alter;
+   _resource_display(edit);
+}
+
+static void
+_resource_plus(void *data, Evas_Object *obj EINA_UNUSED, void *event EINA_UNUSED)
+{
+   Unit_Edit *edit = data;
+   if (edit->pending_alter < RESOURCE_MAX_STEPS)
+     ++edit->pending_alter;
+   _resource_display(edit);
 }
 
 static void
@@ -91,20 +125,12 @@ _dialog_apply(void *data, Evas_Object *obj EINA_UNUSED,
    uint16_t alter[3];
    Eina_Bool changed = EINA_FALSE;
 
-   /* Validate all fields before changing any unit. In particular, don't
-    * interpret a transient prefix while someone is typing a new amount. */
+   /* Resource changes remain staged until the dialog is accepted. */
    for (unsigned int i = 0; i < props->count; ++i)
      {
         const Unit_Edit *edit = &props->units[i];
-        alter[i] = edit->alter;
+        alter[i] = edit->slider ? edit->pending_alter : edit->alter;
         player[i] = edit->player;
-        if (edit->amount && !_resource_read(edit, &alter[i]))
-          {
-             elm_object_text_set(props->status,
-                                 "Enter an amount from 2,500 to 490,000 in steps of 2,500.");
-             elm_object_focus_set(edit->amount, EINA_TRUE);
-             return;
-          }
         if (edit->owners)
           {
              const int selection = elm_radio_value_get(edit->owners);
@@ -160,6 +186,24 @@ _dialog_key(void *data, Evas *evas EINA_UNUSED,
    Evas_Event_Key_Down *ev = event;
    if (!strcmp(ev->keyname, "Escape"))
      _dialog_cancel(data, NULL, NULL);
+}
+
+static void
+_resource_key(void *data, Evas *evas EINA_UNUSED,
+              Evas_Object *obj, void *event)
+{
+   Unit_Properties *props = data;
+   Evas_Event_Key_Down *ev = event;
+   if (!strcmp(ev->keyname, "Return") || !strcmp(ev->keyname, "KP_Enter"))
+     {
+        ev->event_flags |= EVAS_EVENT_FLAG_ON_HOLD;
+        _dialog_apply(props, obj, NULL);
+     }
+   else if (!strcmp(ev->keyname, "Escape"))
+     {
+        ev->event_flags |= EVAS_EVENT_FLAG_ON_HOLD;
+        _dialog_cancel(props->ed, NULL, NULL);
+     }
 }
 
 static void
@@ -242,21 +286,53 @@ _unit_add(Unit_Properties *props, Evas_Object *parent,
        (edit->unit == PUD_UNIT_GOLD_MINE || edit->unit == PUD_UNIT_OIL_PATCH ||
         edit->unit == PUD_UNIT_HUMAN_OIL_WELL || edit->unit == PUD_UNIT_ORC_OIL_WELL))
      {
+        edit->pending_alter = edit->alter;
         Evas_Object *label = elm_label_add(box);
-        elm_object_text_set(label, "Natural resources (increments of 2,500)");
+        elm_object_text_set(label, "Natural resources (2,500-step increments)");
         _pack(box, label);
 
-        edit->amount = elm_entry_add(box);
-        elm_entry_single_line_set(edit->amount, EINA_TRUE);
-        elm_entry_scrollable_set(edit->amount, EINA_TRUE);
-        elm_entry_editable_set(edit->amount, EINA_TRUE);
+        edit->amount = elm_label_add(box);
         evas_object_name_set(edit->amount, "war2edit.unitprops.amount");
-        snprintf(text, sizeof(text), "%u", (unsigned int)edit->alter * RESOURCE_STEP);
-        elm_entry_entry_set(edit->amount, text);
-        evas_object_smart_callback_add(edit->amount, "activated", _dialog_apply, props);
-        evas_object_event_callback_add(edit->amount, EVAS_CALLBACK_KEY_DOWN, _dialog_key, props->ed);
         _pack(box, edit->amount);
-        if (!props->first_entry) props->first_entry = edit->amount;
+
+        Evas_Object *row = _box_add(box);
+        elm_box_horizontal_set(row, EINA_TRUE);
+        _pack(box, row);
+
+        edit->minus = elm_button_add(row);
+        elm_object_text_set(edit->minus, "◀");
+        elm_object_tooltip_text_set(edit->minus, "Decrease by 2,500");
+        evas_object_name_set(edit->minus, "war2edit.unitprops.minus");
+        evas_object_smart_callback_add(edit->minus, "clicked", _resource_minus, edit);
+        evas_object_size_hint_align_set(edit->minus, 0.5, 0.5);
+        elm_box_pack_end(row, edit->minus);
+        evas_object_show(edit->minus);
+
+        edit->slider = elm_slider_add(row);
+        elm_slider_horizontal_set(edit->slider, EINA_TRUE);
+        elm_slider_min_max_set(edit->slider, 1.0, RESOURCE_MAX_STEPS);
+        elm_slider_step_set(edit->slider, 1.0 / (RESOURCE_MAX_STEPS - 1));
+        elm_slider_span_size_set(edit->slider, 220);
+        elm_slider_indicator_show_set(edit->slider, EINA_FALSE);
+        evas_object_name_set(edit->slider, "war2edit.unitprops.slider");
+        evas_object_smart_callback_add(edit->slider, "changed", _resource_changed, edit);
+        evas_object_event_callback_add(edit->slider, EVAS_CALLBACK_KEY_DOWN, _resource_key, props);
+        _pack(row, edit->slider);
+
+        edit->plus = elm_button_add(row);
+        elm_object_text_set(edit->plus, "▶");
+        elm_object_tooltip_text_set(edit->plus, "Increase by 2,500");
+        evas_object_name_set(edit->plus, "war2edit.unitprops.plus");
+        evas_object_smart_callback_add(edit->plus, "clicked", _resource_plus, edit);
+        evas_object_size_hint_align_set(edit->plus, 0.5, 0.5);
+        elm_box_pack_end(row, edit->plus);
+        evas_object_show(edit->plus);
+
+        Evas_Object *range = elm_label_add(box);
+        elm_object_text_set(range, "Minimum: 2,500    Maximum: 637,500");
+        _pack(box, range);
+        _resource_display(edit);
+        if (!props->first_slider) props->first_slider = edit->slider;
      }
 
    if (layer != UNIT_START_LOCATION && edit->player <= PUD_PLAYER_YELLOW &&
@@ -297,10 +373,6 @@ unitselector_show(Editor *ed, unsigned int x, unsigned int y)
    if (above && above->unit_above != PUD_UNIT_NONE) _unit_add(props, box, above, ax, ay, UNIT_ABOVE);
    if (cell->start_location != CELL_NOT_START_LOCATION) _unit_add(props, box, cell, x, y, UNIT_START_LOCATION);
 
-   props->status = elm_label_add(box);
-   evas_object_name_set(props->status, "war2edit.unitprops.status");
-   _pack(box, props->status);
-
    Evas_Object *buttons = _box_add(box);
    elm_box_horizontal_set(buttons, EINA_TRUE);
    elm_box_homogeneous_set(buttons, EINA_TRUE);
@@ -318,7 +390,6 @@ unitselector_show(Editor *ed, unsigned int x, unsigned int y)
    evas_object_smart_callback_add(ok, "clicked", _dialog_apply, props);
    _pack(buttons, ok);
 
-   editor_inwin_set(ed, box, "minimal", NULL, NULL, NULL, NULL);
-   elm_object_focus_set(props->first_entry ? props->first_entry : ok, EINA_TRUE);
-   if (props->first_entry) elm_entry_select_all(props->first_entry);
+   editor_inwin_set(ed, box, "compact", NULL, NULL, NULL, NULL);
+   elm_object_focus_set(props->first_slider ? props->first_slider : ok, EINA_TRUE);
 }

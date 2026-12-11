@@ -22,6 +22,8 @@
 
 #include "war2edit.h"
 
+static Minimap_Corner default_corner = MINIMAP_BOTTOM_LEFT;
+
 static void
 _mouse_coords_convert(const Editor *ed,
                       int           x,
@@ -50,15 +52,22 @@ _mouse_down_cb(void        *data,
    Editor *const ed = data;
    int cx, cy;
 
-   _mouse_coords_convert(ed, down->output.x, down->output.y, &cx, &cy);
+   if (down->button == 3)
+     {
+        minimap_menu_show(ed, down->canvas.x, down->canvas.y);
+        return;
+     }
+   if (down->button != 1) return;
+
+   _mouse_coords_convert(ed, down->canvas.x, down->canvas.y, &cx, &cy);
    minimap_view_move(ed, cx, cy, EINA_TRUE);
 }
 
 static void
-_mouse_move_cb(void        *data EINA_UNUSED,
+_mouse_move_cb(void        *data,
                Evas        *e    EINA_UNUSED,
                Evas_Object *obj  EINA_UNUSED,
-               void        *info EINA_UNUSED)
+               void        *info)
 {
    Editor *const ed = data;
    Evas_Event_Mouse_Move *const move = info;
@@ -66,33 +75,122 @@ _mouse_move_cb(void        *data EINA_UNUSED,
 
    if (move->buttons & 1)
      {
-        _mouse_coords_convert(ed, move->cur.output.x, move->cur.output.y, &cx, &cy);
+        _mouse_coords_convert(ed, move->cur.canvas.x, move->cur.canvas.y, &cx, &cy);
         minimap_view_move(ed, cx, cy, EINA_TRUE);
      }
 }
 
 static void
-_show_cb(void        *data,
-         Evas_Object *obj      EINA_UNUSED,
-         const char  *emission EINA_UNUSED,
-         const char  *source   EINA_UNUSED)
+_map_geometry_cb(void *data, Evas *e EINA_UNUSED, Evas_Object *obj EINA_UNUSED,
+                 void *event EINA_UNUSED)
 {
-   Editor *const ed = data;
-   evas_object_show(ed->minimap.rect);
-   minimap_render(ed, 0, 0, ed->pud->map_w, ed->pud->map_h);
+   Editor *ed = data;
+   /* Edje can move the map because the window, toolbar, or unit list
+    * changed size, even when its scroller position hasn't changed. */
+   if (!ed->minimap_hidden && ed->minimap.rect && ed->minimap.ratio > 0.0f &&
+       ed->bitmap.img)
+     bitmap_minimap_view_resize(ed);
 }
 
 static void
-_hide_cb(void        *data,
-         Evas_Object *obj      EINA_UNUSED,
-         const char  *emission EINA_UNUSED,
-         const char  *source   EINA_UNUSED)
+_minimap_layout_update(Editor *ed)
 {
-   Editor *const ed = data;
-   evas_object_hide(ed->minimap.rect);
+   static const char *const signals[MINIMAP_CORNER_COUNT] = {
+      "war2edit,minimap,bottom-left", "war2edit,minimap,bottom-right",
+      "war2edit,minimap,top-left", "war2edit,minimap,top-right"
+   };
+
+   if (ed->minimap_hidden)
+     {
+        edje_object_signal_emit(ed->edje, "war2edit,minimap,collapse", "war2edit");
+        evas_object_hide(ed->minimap.rect);
+     }
+   else
+     {
+        edje_object_signal_emit(ed->edje, "war2edit,minimap,expand", "war2edit");
+        edje_object_signal_emit(ed->edje, signals[ed->minimap.corner], "war2edit");
+     }
+   edje_object_message_signal_process(ed->edje);
+   edje_object_calc_force(ed->edje);
+
+   if (!ed->minimap_hidden)
+     {
+        _map_geometry_cb(ed, NULL, NULL, NULL);
+        evas_object_show(ed->minimap.rect);
+        minimap_render(ed, 0, 0, ed->pud->map_w, ed->pud->map_h);
+     }
 }
 
+static void
+_menu_toggle_cb(void *data EINA_UNUSED, Evas_Object *menu, void *event EINA_UNUSED)
+{
+   Editor *ed = evas_object_data_get(menu, "editor");
+   ed->minimap_hidden = !ed->minimap_hidden;
+   _minimap_layout_update(ed);
+}
 
+static void
+_menu_corner_cb(void *data, Evas_Object *menu, void *event EINA_UNUSED)
+{
+   Editor *ed = evas_object_data_get(menu, "editor");
+   ed->minimap.corner = (Minimap_Corner)(uintptr_t)data;
+   default_corner = ed->minimap.corner;
+   ed->minimap_hidden = EINA_FALSE;
+   _minimap_layout_update(ed);
+}
+
+void
+minimap_menu_show(Editor *ed, int x, int y)
+{
+   static const char *const corners[MINIMAP_CORNER_COUNT] = {
+      "Bottom left", "Bottom right", "Top left", "Top right"
+   };
+
+   if (ed->minimap.menu) evas_object_del(ed->minimap.menu);
+   ed->minimap.menu = elm_menu_add(ed->win);
+   Evas_Object *menu = ed->minimap.menu;
+   evas_object_data_set(menu, "editor", ed);
+   elm_menu_item_add(menu, NULL, NULL,
+                     ed->minimap_hidden ? "Show minimap" : "Hide minimap",
+                     _menu_toggle_cb, NULL);
+   elm_menu_item_separator_add(menu, NULL);
+   for (unsigned int i = 0; i < MINIMAP_CORNER_COUNT; ++i)
+     {
+        char label[40];
+        snprintf(label, sizeof(label), "%s%s", corners[i],
+                 ed->minimap.corner == (Minimap_Corner)i ? " (current)" : "");
+        elm_menu_item_add(menu, NULL, NULL, label, _menu_corner_cb, (void *)(uintptr_t)i);
+     }
+   elm_menu_move(menu, x, y);
+   evas_object_show(menu);
+}
+
+#ifdef WAR2EDIT_BUILD_TESTS
+/* Invoke the same callbacks as the native menu/canvas events. */
+void
+minimap_test_choose(Editor *ed, Minimap_Corner corner)
+{
+   _menu_corner_cb((void *)(uintptr_t)corner, ed->minimap.menu, NULL);
+   elm_menu_close(ed->minimap.menu);
+}
+
+void
+minimap_test_toggle(Editor *ed)
+{
+   _menu_toggle_cb(NULL, ed->minimap.menu, NULL);
+   elm_menu_close(ed->minimap.menu);
+}
+
+void
+minimap_test_click(Editor *ed, int x, int y)
+{
+   Evas_Event_Mouse_Down down = {0};
+   down.button = 1;
+   down.canvas.x = x;
+   down.canvas.y = y;
+   _mouse_down_cb(ed, NULL, ed->minimap.map, &down);
+}
+#endif
 
 Eina_Bool
 minimap_add(Editor *ed)
@@ -101,12 +199,18 @@ minimap_add(Editor *ed)
    Evas *evas;
 
    evas = evas_object_evas_get(ed->lay);
+   ed->minimap.corner = default_corner;
    o = ed->minimap.map = editor_image_new(ed->lay, NULL, 0, 0);
 
    evas_object_event_callback_add(o, EVAS_CALLBACK_MOUSE_DOWN,
                                   _mouse_down_cb, ed);
    evas_object_event_callback_add(o, EVAS_CALLBACK_MOUSE_MOVE,
                                   _mouse_move_cb, ed);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_MOVE,
+                                  _map_geometry_cb, ed);
+   evas_object_event_callback_add(o, EVAS_CALLBACK_RESIZE,
+                                  _map_geometry_cb, ed);
+   evas_object_propagate_events_set(o, EINA_FALSE);
 
    /* Current view mask */
    o = ed->minimap.rect = evas_object_rectangle_add(evas);
@@ -116,11 +220,6 @@ minimap_add(Editor *ed)
    evas_object_pass_events_set(o, EINA_TRUE);
    evas_object_move(o, 0, 0);
    evas_object_show(o);
-
-   elm_layout_signal_callback_add(ed->lay, "war2edit,minimap,show", "war2edit",
-                                  _show_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,minimap,hide", "war2edit",
-                                  _hide_cb, ed);
 
    return EINA_TRUE;
 }
@@ -196,6 +295,7 @@ void
 minimap_show(Editor *ed)
 {
    elm_layout_content_set(ed->lay, "war2edit.main.minimap", ed->minimap.map);
+   _minimap_layout_update(ed);
 }
 
 void
@@ -203,6 +303,13 @@ minimap_del(Editor *ed)
 {
    EINA_SAFETY_ON_NULL_RETURN(ed);
 
+   if (ed->minimap.map)
+     {
+        evas_object_event_callback_del_full(ed->minimap.map, EVAS_CALLBACK_MOVE,
+                                           _map_geometry_cb, ed);
+        evas_object_event_callback_del_full(ed->minimap.map, EVAS_CALLBACK_RESIZE,
+                                           _map_geometry_cb, ed);
+     }
    if (ed->minimap.data)
      {
         free(ed->minimap.data[0]);
@@ -344,6 +451,8 @@ minimap_view_move(Editor    *ed,
 
    if (tx - ox + rw > ow) tx = ox + ow - rw;
    if (ty - oy + rh > oh) ty = oy + oh - rh;
+   if (tx < ox) tx = ox;
+   if (ty < oy) ty = oy;
 
    evas_object_move(ed->minimap.rect, tx, ty);
 
@@ -354,6 +463,7 @@ minimap_view_move(Editor    *ed,
         bx = x * cx;
         by = y * cy;
         elm_scroller_region_show(ed->scroller, bx, by, srw, srh);
+        bitmap_cursor_position_update(ed);
      }
 }
 
@@ -362,15 +472,10 @@ minimap_view_resize(Editor       *ed,
                     unsigned int  w,
                     unsigned int  h)
 {
-   const float wf = (float)w;
-   const float hf = (float)h;
-   w = rintf(wf * ed->minimap.ratio);
-   h = rintf(hf * ed->minimap.ratio);
-   if (wf > (float)ed->pud->map_w * ed->minimap.ratio)
-     w = rintf((float)ed->pud->map_w * ed->minimap.ratio);
-   if (hf > (float)ed->pud->map_h * ed->minimap.ratio)
-     h = rintf((float)ed->pud->map_h * ed->minimap.ratio);
-   evas_object_resize(ed->minimap.rect, w, h);
+   if (w > ed->pud->map_w) w = ed->pud->map_w;
+   if (h > ed->pud->map_h) h = ed->pud->map_h;
+   evas_object_resize(ed->minimap.rect, rintf(w * ed->minimap.ratio),
+                      rintf(h * ed->minimap.ratio));
 }
 
 unsigned char *

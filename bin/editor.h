@@ -106,6 +106,8 @@ struct _Editor
       unsigned char **data;
       Evas_Object    *map;
       Evas_Object    *rect;
+      Evas_Object    *menu;
+      Minimap_Corner  corner;
       float           ratio;
    } minimap;
 
