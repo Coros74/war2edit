@@ -709,7 +709,8 @@ editor_new(const char   *pud_file,
      }
    ed->edje = elm_layout_edje_get(ed->lay);
    evas_object_show(o);
-   elm_win_resize_object_add(ed->win, o);
+   /* Manage the root geometry explicitly. EFL's automatic resize object
+    * can collapse this legacy Edje layout to its minimum size. */
    evas_object_event_callback_add(ed->win, EVAS_CALLBACK_RESIZE, _editor_layout_resize_cb, ed);
 
    elm_layout_signal_emit(ed->lay, "war2edit,notif,hide", "war2edit");

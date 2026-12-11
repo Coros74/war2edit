@@ -87,7 +87,8 @@ toolbar_regression(Editor *ed)
         snprintf(name, sizeof(name), "war2edit.command.%s", command_names[i]);
         Evas_Object *button = evas_object_name_find(canvas, name);
         REQUIRE(button && elm_object_text_get(button) && *elm_object_text_get(button));
-        evas_object_geometry_get(button, NULL, &y, &w, &h);
+        evas_object_geometry_get(button, &x, &y, &w, &h);
+        fprintf(stderr, "Toolbar button %s geometry %d,%d %dx%d\n", command_names[i], x,y,w,h);
         REQUIRE(w >= 60 && h >= 35 && y >= 0 && y + h <= map_y);
      }
    for (int group = 0; group < 4; ++group)
@@ -95,6 +96,7 @@ toolbar_regression(Editor *ed)
         Evas_Object *seg = ed->segs[group];
         REQUIRE(elm_segment_control_item_count_get(seg) == counts[group]);
         evas_object_geometry_get(seg, &x, &y, &w, &h);
+        fprintf(stderr, "Toolbar group %d geometry %d,%d %dx%d\n", group,x,y,w,h);
         REQUIRE(w >= counts[group] * 75 && h >= 36 && y >= 0 && y + h <= map_y);
         for (int i = 0; i < counts[group]; ++i)
           {
