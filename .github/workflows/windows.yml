@@ -47,7 +47,7 @@ jobs:
           git clone https://github.com/war2/war2tools.git /tmp/war2tools
           git -C /tmp/war2tools checkout --detach f782a6614d240547f029728a2d4bbb306768e804
           prefix="$(cygpath -m "$MINGW_PREFIX")"
-          cmake -S /tmp/war2tools -B /tmp/war2tools/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_STANDARD=99 -DCMAKE_C_FLAGS=-fcommon -DBUILD_TOOLS=OFF -DBUILD_PUD_UTIL=OFF
+          cmake -S /tmp/war2tools -B /tmp/war2tools/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_C_STANDARD=99 -DCMAKE_C_FLAGS=-fcommon -DBUILD_TOOLS=OFF -DBUILD_PUD_UTIL=OFF -DCMAKE_DISABLE_FIND_PACKAGE_JPEG=ON
           cmake --build /tmp/war2tools/build --parallel
           cmake --install /tmp/war2tools/build
           for lib in pud war2; do
