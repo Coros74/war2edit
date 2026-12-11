@@ -553,19 +553,26 @@ _toolbar_command_cb(void *data, Evas_Object *button, void *event EINA_UNUSED)
       case CMD_PLAYERS: _show_menu(ed->playersmenu, button); break;
       case CMD_TERRAIN:
         ed->toolbar_hidden = !ed->toolbar_hidden;
-        elm_layout_signal_emit(ed->lay, ed->toolbar_hidden ?
+        edje_object_signal_emit(ed->edje, ed->toolbar_hidden ?
                                "war2edit,terrain,hide" : "war2edit,terrain,show", "war2edit");
         elm_object_text_set(button, ed->toolbar_hidden ? "Show terrain" : "Hide terrain");
+        edje_object_message_signal_process(ed->edje);
+        edje_object_calc_force(ed->edje);
+        evas_smart_objects_calculate(evas_object_evas_get(ed->win));
         break;
       case CMD_MINIMAP:
         ed->minimap_hidden = !ed->minimap_hidden;
-        elm_layout_signal_emit(ed->lay, ed->minimap_hidden ?
+        edje_object_signal_emit(ed->edje, ed->minimap_hidden ?
                                "war2edit,minimap,collapse" : "war2edit,minimap,expand", "war2edit");
+        edje_object_message_signal_process(ed->edje);
+        edje_object_calc_force(ed->edje);
         break;
       case CMD_UNIT_LIST:
         ed->unit_list_visible = !ed->unit_list_visible;
-        elm_layout_signal_emit(ed->lay, ed->unit_list_visible ?
+        edje_object_signal_emit(ed->edje, ed->unit_list_visible ?
                                "war2edit,sidepanel,show" : "war2edit,sidepanel,hide", "war2edit");
+        edje_object_message_signal_process(ed->edje);
+        edje_object_calc_force(ed->edje);
         break;
       case CMD_ABOUT: _editor_about_cb(ed, button, NULL); break;
      }

@@ -129,10 +129,13 @@ toolbar_regression(Editor *ed)
    evas_object_smart_callback_call(terrain, "clicked", NULL);
    toolbar_pump();
    evas_object_geometry_get(ed->scroller, NULL, &y, NULL, &h);
+   fprintf(stderr, "Toolbar collapsed %d, map y=%d h=%d (was y=%d h=%d) state=%s\n",
+           ed->toolbar_hidden, y,h,map_y,map_h,edje_object_part_state_get(ed->edje, "war2edit.main.contents", NULL));
    REQUIRE(ed->toolbar_hidden && y < map_y - 80 && h > map_h);
    evas_object_smart_callback_call(terrain, "clicked", NULL);
    toolbar_pump();
    evas_object_geometry_get(ed->scroller, &x, &y, NULL, NULL);
+   fprintf(stderr, "Toolbar expanded %d, map y=%d (was %d)\n", !ed->toolbar_hidden,y,map_y);
    REQUIRE(!ed->toolbar_hidden && y == map_y);
    bitmap_cursor_move(ed, 2, 3);
    edje_object_message_signal_process(ed->edje);
@@ -140,6 +143,7 @@ toolbar_regression(Editor *ed)
    int layout_x, layout_y, scroll_x, scroll_y;
    evas_object_geometry_get(ed->lay, &layout_x, &layout_y, NULL, NULL);
    elm_scroller_region_get(ed->scroller, &scroll_x, &scroll_y, NULL, NULL);
+   fprintf(stderr, "Cursor geometry %d,%d expected %d,%d\n", w + layout_x,h + layout_y,x + 64 - scroll_x,y + 96 - scroll_y);
    REQUIRE(w + layout_x == x + 64 - scroll_x && h + layout_y == y + 96 - scroll_y);
 
    Evas_Object *minimap = evas_object_name_find(canvas, "war2edit.command.minimap");
