@@ -304,6 +304,145 @@ new_map_dialog_regression(Editor *ed)
    return EXIT_SUCCESS;
 }
 
+/* Start locations are independent markers, not units anchored below the cell. */
+static int
+start_location_regression(const char *input)
+{
+   Editor *ed = editor_new(input, 0);
+   REQUIRE(ed);
+   toolbar_pump();
+   unsigned int count = ed->pud->units_count;
+   int rx, ry, sx, sy, cw, ch;
+   evas_object_geometry_get(ed->scroller, &rx, &ry, NULL, NULL);
+   elm_scroller_region_get(ed->scroller, &sx, &sy, NULL, NULL);
+   bitmap_cell_size_get(ed, &cw, &ch);
+   REQUIRE(ed->start_locations[PUD_PLAYER_RED].x == 1);
+   REQUIRE(ed->start_locations[PUD_PLAYER_RED].y == 1);
+
+   /* Select and delete a marker and a normal unit by their map positions. */
+   sel_start(ed, rx - sx + cw + 1, ry - sy + ch + 1, EINA_FALSE);
+   sel_update(ed, cw, 0);
+   sel_end(ed);
+   REQUIRE(ed->sel.selections == 2);
+   editor_handle_delete(ed);
+   REQUIRE(ed->cells[1][1].start_location == CELL_NOT_START_LOCATION);
+   REQUIRE(ed->cells[1][2].unit_below == PUD_UNIT_NONE);
+   REQUIRE(ed->start_locations[PUD_PLAYER_RED].x == -1);
+   REQUIRE(ed->pud->units_count == count - 2 && sel_empty_is(ed));
+
+   /* Direct terrain edits remove markers and reject later placement there. */
+   const uint8_t terrain[] = { TILE_WATER_LIGHT, TILE_TREES };
+   ed->sel_player = PUD_PLAYER_RED;
+   ed->sel_unit = PUD_UNIT_HUMAN_START;
+   bitmap_cursor_size_set(ed, 1, 1);
+   for (unsigned int k = 0; k < EINA_C_ARRAY_LENGTH(terrain); ++k)
+     {
+        unsigned int x = 3 + k, y = 2;
+        REQUIRE(bitmap_tile_set(ed, x, y, TILE_GRASS_LIGHT, TILE_GRASS_LIGHT,
+                                TILE_GRASS_LIGHT, TILE_GRASS_LIGHT, 0, EINA_TRUE));
+        bitmap_cursor_state_evaluate(ed, x, y);
+        REQUIRE(bitmap_cursor_enabled_get(ed));
+        REQUIRE(bitmap_unit_set(ed, ed->sel_unit, ed->sel_player, 0, x, y, 1, 1, 0)
+                == UNIT_START_LOCATION);
+        REQUIRE(editor_unit_ref(ed, x, y, UNIT_START_LOCATION));
+        REQUIRE(ed->start_locations[PUD_PLAYER_RED].x == (int)x);
+        REQUIRE(bitmap_tile_set(ed, x, y, terrain[k], terrain[k],
+                                terrain[k], terrain[k], 0, EINA_TRUE));
+        REQUIRE(ed->cells[y][x].start_location == CELL_NOT_START_LOCATION);
+        REQUIRE(ed->start_locations[PUD_PLAYER_RED].x == -1);
+        bitmap_cursor_state_evaluate(ed, x, y);
+        REQUIRE(!bitmap_cursor_enabled_get(ed));
+        REQUIRE(ed->pud->units_count == count - 2);
+     }
+   REQUIRE(editor_sync(ed));
+   REQUIRE(!has_unit(ed->pud, 1, 1, PUD_UNIT_HUMAN_START, PUD_PLAYER_RED));
+   REQUIRE(has_unit(ed->pud, 1, 4, PUD_UNIT_ORC_START, PUD_PLAYER_BLUE));
+   editor_free(ed);
+   fprintf(stderr, "PASS: start marker selection, deletion, invalid terrain, and unit bookkeeping\n");
+   return EXIT_SUCCESS;
+}
+
+/* Open through the same unit properties entry point as a right-click, then
+ * trigger the widget signals used by the buttons and the entry's Return key. */
+static int
+unit_properties_regression(const char *input, const char *dir)
+{
+   Editor *ed = editor_new(input, 0);
+   REQUIRE(ed && ed->saved);
+   const unsigned int x = 8, y = 20;
+   const unsigned int width = pud_unit_size_get(PUD_UNIT_GOLD_MINE);
+   REQUIRE(width > 1);
+   REQUIRE(bitmap_unit_set(ed, PUD_UNIT_GOLD_MINE, PUD_PLAYER_NEUTRAL, 0,
+                           x, y, width, width, 24) == UNIT_BELOW);
+   REQUIRE(editor_unit_ref(ed, x, y, UNIT_BELOW));
+   unsigned int count = ed->pud->units_count;
+
+   /* A non-anchor tile must open the same mine with its current amount. */
+   unitselector_show(ed, x + 1, y + 1);
+   REQUIRE(ed->inwin && !strcmp(elm_win_title_get(ed->inwin), "Unit Properties"));
+   Evas *canvas = evas_object_evas_get(ed->inwin);
+   Evas_Object *amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
+   Evas_Object *ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
+   Evas_Object *cancel = evas_object_name_find(canvas, "war2edit.unitprops.cancel");
+   REQUIRE(amount && ok && cancel);
+   REQUIRE(!strcmp(elm_entry_entry_get(amount), "60000"));
+   toolbar_pump();
+   REQUIRE(evas_object_visible_get(amount) && evas_object_visible_get(ok) &&
+           evas_object_visible_get(cancel));
+
+   elm_entry_entry_set(amount, "75000");
+   evas_object_smart_callback_call(amount, "changed,user", NULL);
+   REQUIRE(ed->cells[y][x].alter_below == 24 && ed->saved);
+   evas_object_smart_callback_call(cancel, "clicked", NULL);
+   REQUIRE(!ed->inwin && ed->cells[y][x].alter_below == 24 && ed->saved);
+
+   /* Invalid values must never be rounded or partially committed. */
+   unitselector_show(ed, x, y);
+   REQUIRE(ed->inwin);
+   canvas = evas_object_evas_get(ed->inwin);
+   amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
+   ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
+   Evas_Object *status = evas_object_name_find(canvas, "war2edit.unitprops.status");
+   REQUIRE(amount && ok && status);
+   elm_entry_entry_set(amount, "77501");
+   evas_object_smart_callback_call(ok, "clicked", NULL);
+   REQUIRE(ed->inwin && ed->cells[y][x].alter_below == 24 && ed->saved);
+   REQUIRE(elm_object_text_get(status) && *elm_object_text_get(status));
+
+   elm_entry_entry_set(amount, "77500");
+   evas_object_smart_callback_call(amount, "activated", NULL);
+   REQUIRE(!ed->inwin && !ed->saved && ed->cells[y][x].alter_below == 31);
+   REQUIRE(ed->cells[y + 1][x + 1].alter_below == 31);
+
+   unitselector_show(ed, x, y);
+   REQUIRE(ed->inwin);
+   canvas = evas_object_evas_get(ed->inwin);
+   amount = evas_object_name_find(canvas, "war2edit.unitprops.amount");
+   ok = evas_object_name_find(canvas, "war2edit.unitprops.ok");
+   REQUIRE(amount && ok && !strcmp(elm_entry_entry_get(amount), "77500"));
+   elm_entry_entry_set(amount, "95000");
+   evas_object_smart_callback_call(ok, "clicked", NULL);
+   REQUIRE(!ed->inwin && ed->cells[y][x].alter_below == 38);
+
+   char path[PATH_MAX];
+   snprintf(path, sizeof(path), "%s/unit-properties.pud", dir);
+   REQUIRE(editor_save(ed, path));
+   Pud *readback = pud_open(path, PUD_OPEN_MODE_R);
+   REQUIRE(readback && readback->units_count == count);
+   Eina_Bool saved_value = EINA_FALSE;
+   for (unsigned int i = 0; i < readback->units_count; ++i)
+     {
+        const Pud_Unit_Info *u = &readback->units[i];
+        if (u->x == x && u->y == y && u->type == PUD_UNIT_GOLD_MINE)
+          saved_value = (u->alter == 38);
+     }
+   pud_close(readback);
+   REQUIRE(saved_value);
+   editor_free(ed);
+   fprintf(stderr, "PASS: unit properties stage changes, validate resource steps, commit on OK/Enter, and save exact amount\n");
+   return EXIT_SUCCESS;
+}
+
 int
 editor_regression_run(const char *dir)
 {
@@ -491,5 +630,7 @@ editor_regression_run(const char *dir)
    REQUIRE(new_map_dialog_regression(editor_test_latest_get()) == EXIT_SUCCESS);
    fprintf(stderr, "PASS: startup and toolbar New Map dialogs are visible and clickable\n");
    fprintf(stderr, "PASS: new map renders without mouse input\n");
+   REQUIRE(start_location_regression(input) == EXIT_SUCCESS);
+   REQUIRE(unit_properties_regression(input, dir) == EXIT_SUCCESS);
    return EXIT_SUCCESS;
 }

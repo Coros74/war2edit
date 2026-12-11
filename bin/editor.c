@@ -108,13 +108,22 @@ _handler_key_cb(void *data EINA_UNUSED,
    Ecore_Event_Key *const ev = info;
    Editor *const ed = editor_focused_get();
    const Eina_Bool ctrl = _modifier_only_is(ev->modifiers, ECORE_EVENT_MODIFIER_CTRL);
-   if (!ed || ed->inwin) return ECORE_CALLBACK_PASS_ON;
+   if (!ed || ed->inwin || ed->fs) return ECORE_CALLBACK_PASS_ON;
 
    if (!strcmp(ev->keyname, "Escape"))
      {
         elm_menu_close(ed->unitsmenu);
         elm_menu_close(ed->playersmenu);
         elm_menu_close(ed->propertiesmenu);
+     }
+   else if (!strcmp(ev->keyname, "Delete") || !strcmp(ev->keyname, "BackSpace"))
+     {
+        /* The toolbar or map can own keyboard focus. Do not edit while a
+         * unit property entry is open over the map. */
+        if (!(ev->modifiers & (ECORE_EVENT_MODIFIER_CTRL | ECORE_EVENT_MODIFIER_ALT |
+                              ECORE_EVENT_MODIFIER_SHIFT)) &&
+            !ed->mainconfig)
+          editor_handle_delete(ed);
      }
    else if (!strcmp(ev->keyname, "n")) /* CTRL-N */
      {
@@ -196,11 +205,6 @@ _key_down_cb(void        *data,
           {
              ed->zoom -= 0.25;
           }
-     }
-   else
-     {
-        if (!strcmp(ev->key, "BackSpace"))
-          editor_handle_delete(ed);
      }
 }
 
@@ -1141,13 +1145,30 @@ editor_units_recount(Editor *ed)
    unsigned int count = 0, i, j;
    const Cell *c;
 
+   ed->sel.selections = 0;
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->start_locations); ++i)
+     ed->start_locations[i] = (Evas_Point){-1, -1};
    for (j = 0; j < ed->pud->map_h; j++)
      for (i = 0; i < ed->pud->map_w; i++)
        {
           c = &(ed->cells[j][i]);
-          if (c->anchor_above) count++;
-          if (c->anchor_below) count++;
-          if (c->start_location != CELL_NOT_START_LOCATION) count++;
+          if (c->anchor_above)
+            {
+               ++count;
+               if (c->selected_above & 1) ++ed->sel.selections;
+            }
+          if (c->anchor_below)
+            {
+               ++count;
+               if (c->selected_below & 1) ++ed->sel.selections;
+            }
+          if (c->start_location != CELL_NOT_START_LOCATION)
+            {
+               ++count;
+               if (c->selected_start) ++ed->sel.selections;
+               if (c->start_location < EINA_C_ARRAY_LENGTH(ed->start_locations))
+                 ed->start_locations[c->start_location] = (Evas_Point){i, j};
+            }
        }
 
    DBG("Recounting units... before: %u, now: %u", ed->pud->units_count, count);
@@ -1255,9 +1276,10 @@ editor_unit_unref(Editor       *ed,
 
    Elm_Object_Item *eoi;
 
-   cell_anchor_pos_get(ed->cells, x, y, &x, &y, type);
+   if (type == UNIT_BELOW || type == UNIT_ABOVE)
+     cell_anchor_pos_get(ed->cells, x, y, &x, &y, type == UNIT_BELOW);
    eoi = _unit_find(ed, x, y, type);
-   elm_object_item_del(eoi);
+   if (eoi) elm_object_item_del(eoi);
 
    DBG("Deleting unit: (%u, %u, 0x%x)", x, y, type);
 
@@ -1657,6 +1679,9 @@ editor_partial_load(Editor *ed)
           tile_decompose(tile, &tl, &tr, &bl, &br, &seed);
           bitmap_tile_set(ed, i, j, tl, tr, bl, br, seed, EINA_FALSE);
        }
+
+   for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->start_locations); ++i)
+     ed->start_locations[i] = (Evas_Point){-1, -1};
 
    for (i = 0; i < pud->units_count; ++i)
      {

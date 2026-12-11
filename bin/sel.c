@@ -72,6 +72,7 @@ sel_start(Editor    *ed,
                c = &(ed->cells[j][i]);
                c->selected_above = 0;
                c->selected_below = 0;
+               c->selected_start = 0;
             }
         ed->sel.selections = 0;
         bitmap_refresh(ed, NULL); // FIXME BAD
@@ -149,6 +150,22 @@ sel_end(Editor *ed)
      {
         for (i = ed->sel.rel1.x; i <= ed->sel.rel2.x; ++i)
           {
+             Cell *cell = &cells[j][i];
+             /* A marker has its own anchor even when sharing a tile with a unit. */
+             if (cell->start_location != CELL_NOT_START_LOCATION)
+               {
+                  if (cell->selected_start && inclusive)
+                    {
+                       cell->selected_start = 0;
+                       --ed->sel.selections;
+                    }
+                  else if (!cell->selected_start)
+                    {
+                       cell->selected_start = 1;
+                       ++ed->sel.selections;
+                    }
+               }
+
              /* Selections for units below */
              anchor = cell_anchor_get(cells, i, j, EINA_TRUE);
              if (anchor)
@@ -237,16 +254,14 @@ sel_del(Editor *ed)
      for (i = 0; i < ed->pud->map_w; ++i)
        {
           c = &(ed->cells[j][i]);
-          if (c->selected_below == SEL_SET)
-            {
-               if (c->anchor_below)
-                 bitmap_unit_del_at(ed, i, j, UNIT_BELOW);
-               if (c->start_location != CELL_NOT_START_LOCATION)
-                 bitmap_unit_del_at(ed, i, j, UNIT_START_LOCATION);
-            }
+          if (c->anchor_below && (c->selected_below == SEL_SET))
+            bitmap_unit_del_at(ed, i, j, UNIT_BELOW);
+          if (c->selected_start && (c->start_location != CELL_NOT_START_LOCATION))
+            bitmap_unit_del_at(ed, i, j, UNIT_START_LOCATION);
           if ((c->anchor_above) && (c->selected_above == SEL_SET))
             bitmap_unit_del_at(ed, i, j, UNIT_ABOVE);
        }
+   ed->sel.selections = 0;
    snapshot_push_done(ed);
    bitmap_refresh(ed, NULL); // FIXME BAD
 }

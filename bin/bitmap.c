@@ -249,21 +249,23 @@ _click_handle(Editor *ed,
      {
         if (pud_unit_start_location_is(ed->sel_unit))
           {
+             /* Recheck the destination even when there was no mouse move.
+              * Do not remove the previous marker until this one is valid. */
+             bitmap_cursor_state_evaluate(ed, x, y);
+             if (!bitmap_cursor_enabled_get(ed)) return;
+
              const int lx = ed->start_locations[ed->sel_player].x;
              const int ly = ed->start_locations[ed->sel_player].y;
 
-             if (ed->start_locations[ed->sel_player].x != -1)
+             if (lx >= 0 && ly >= 0 && (lx != x || ly != y) &&
+                 (unsigned int)lx < ed->pud->map_w &&
+                 (unsigned int)ly < ed->pud->map_h &&
+                 ed->cells[ly][lx].start_location == ed->sel_player)
                {
-                  ed->cells[ly][lx].unit_below = PUD_UNIT_NONE;
-                  ed->cells[ly][lx].start_location = CELL_NOT_START_LOCATION;
-                  editor_unit_unref(ed, lx, ly, UNIT_START_LOCATION);
-                  minimap_update(ed, lx, ly);
+                  bitmap_unit_del_at(ed, lx, ly, UNIT_START_LOCATION);
                   EINA_RECTANGLE_SET(&zone, lx - 1, ly - 1, 3, 3);
                   bitmap_refresh(ed, &zone);
                }
-
-             ed->start_locations[ed->sel_player].x = x;
-             ed->start_locations[ed->sel_player].y = y;
           }
 
         /* Draw the unit, and therefore lock the cursor. */
@@ -522,6 +524,16 @@ bitmap_cursor_state_evaluate(Editor       *ed,
         return;
      }
 
+   if (pud_unit_start_location_is(ed->sel_unit))
+     {
+        const Cell *c = &ed->cells[y][x];
+        bitmap_cursor_enabled_set(ed,
+             ed->sel_player < EINA_C_ARRAY_LENGTH(ed->start_locations) &&
+             c->start_location == CELL_NOT_START_LOCATION &&
+             c->unit_below == PUD_UNIT_NONE && TILE_WALKABLE_IS(c));
+        return;
+     }
+
 #define CELLS_TYPE(type_, op_) \
    _cells_type_get(ed->cells, x, y, cw, ch, type_, op_)
 
@@ -638,7 +650,6 @@ _bitmap_autoresize(Editor *ed)
 {
    int x, y, w, h;
 
-   unitselector_hide(ed);
 
    evas_object_geometry_get(ed->scroller, &x, &y, NULL, NULL);
    elm_scroller_region_get(ed->scroller, NULL, NULL, &w, &h);
@@ -997,17 +1008,10 @@ bitmap_selections_draw(Editor       *ed,
           // TODO Pre-selections
 
           c = &(ed->cells[j][i]);
-          if (c->selected_below)
-            {
-               if (c->anchor_below)
-                 {
-                    _draw_selection(cr, i, j, c->spread_x_below);
-                 }
-               else if (c->start_location != CELL_NOT_START_LOCATION)
-                 {
-                    _draw_selection(cr, i, j, 1);
-                 }
-            }
+          if (c->anchor_below && c->selected_below)
+            _draw_selection(cr, i, j, c->spread_x_below);
+          if (c->selected_start && c->start_location != CELL_NOT_START_LOCATION)
+            _draw_selection(cr, i, j, 1);
           if ((c->anchor_above) && (c->selected_above))
             {
                _draw_selection(cr, i, j, c->spread_x_above);
@@ -1028,12 +1032,18 @@ bitmap_unit_del_at(Editor       *ed,
      {
         case UNIT_BELOW:
            anchor = cell_anchor_pos_get(ed->cells, x, y, &rx, &ry, EINA_TRUE);
+           if (!anchor) return;
+           if ((anchor->selected_below & 1) && ed->sel.selections)
+             --ed->sel.selections;
            sx = anchor->spread_x_below;
            sy = anchor->spread_y_below;
            break;
 
         case UNIT_ABOVE:
            anchor = cell_anchor_pos_get(ed->cells, x, y, &rx, &ry, EINA_FALSE);
+           if (!anchor) return;
+           if ((anchor->selected_above & 1) && ed->sel.selections)
+             --ed->sel.selections;
            sx = anchor->spread_x_above;
            sy = anchor->spread_y_above;
            break;
@@ -1051,9 +1061,14 @@ bitmap_unit_del_at(Editor       *ed,
            sx = 1;
            sy = 1;
 
-           /* Remove start location */
-           ed->start_locations[ed->cells[y][x].start_location].x = -1;
-           ed->start_locations[ed->cells[y][x].start_location].y = -1;
+           /* Remove the separate start marker without touching other units. */
+           const unsigned int player = ed->cells[y][x].start_location;
+           if (player < EINA_C_ARRAY_LENGTH(ed->start_locations) &&
+               ed->start_locations[player].x == (int)x &&
+               ed->start_locations[player].y == (int)y)
+             ed->start_locations[player] = (Evas_Point){-1, -1};
+           if (ed->cells[y][x].selected_start && ed->sel.selections)
+             --ed->sel.selections;
            break;
 
         case UNIT_NONE:
@@ -1071,6 +1086,7 @@ bitmap_unit_del_at(Editor       *ed,
             {
              case UNIT_START_LOCATION:
                 c->start_location = CELL_NOT_START_LOCATION;
+                c->selected_start = 0;
                 break;
 
              case UNIT_BELOW:
@@ -1137,6 +1153,8 @@ bitmap_unit_set(Editor       *ed,
         c = &(ed->cells[y][x]);
         c->start_location = color;
         c->start_location_human = (unit == PUD_UNIT_HUMAN_START);
+        if (color < EINA_C_ARRAY_LENGTH(ed->start_locations))
+          ed->start_locations[color] = (Evas_Point){x, y};
         ret = UNIT_START_LOCATION;
         goto end;
      }
@@ -1402,6 +1420,10 @@ bitmap_tile_calculate(Editor           *ed,
                                    next[k].tl, next[k].tr,
                                    next[k].bl, next[k].br,
                                    TILE_RANDOMIZE, EINA_FALSE);
+             Cell *neighbor = &cells[next[k].y][next[k].x];
+             if (neighbor->start_location != CELL_NOT_START_LOCATION &&
+                 !TILE_WALKABLE_IS(neighbor))
+               bitmap_unit_del_at(ed, next[k].x, next[k].y, UNIT_START_LOCATION);
 
              if (next[k].conflict == EINA_FALSE)
                continue;
@@ -1459,6 +1481,8 @@ _bitmap_full_tile_set(Editor   *ed,
      }
 
    c->tile = tile;
+   if (force && c->start_location != CELL_NOT_START_LOCATION && !TILE_WALKABLE_IS(c))
+     bitmap_unit_del_at(ed, x, y, UNIT_START_LOCATION);
    minimap_update(ed, x, y);
 
    return EINA_TRUE;

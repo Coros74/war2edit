@@ -4,6 +4,9 @@ set -euo pipefail
 stage="$1"
 mkdir -p "$stage/bin" "$stage/lib" "$stage/share"
 cp "$MINGW_PREFIX/bin/libpud.dll" "$MINGW_PREFIX/bin/libwar2.dll" "$stage/bin/"
+# A native Windows GUI launcher creates the real editor with CREATE_NO_WINDOW.
+gcc -std=c11 -O2 -municode -mwindows -static-libgcc scripts/windows-launcher.c -o "$stage/War2Edit.exe"
+objdump -p "$stage/War2Edit.exe" | grep -E 'Subsystem[[:space:]]+00000002[[:space:]]+\(Windows GUI\)'
 efl_pkg=mingw-w64-ucrt-x86_64-efl
 while IFS= read -r file; do
   [[ -f "$file" ]] || continue
@@ -59,9 +62,6 @@ done
 cp COPYING "$stage/COPYING"
 cat > "$stage/README.txt" <<'README'
 War2Edit for Windows x64
-Extract the entire folder and run War2Edit.cmd.
+Extract the entire folder and double-click War2Edit.exe.
 No MSYS2 installation is required. Keep bin, lib and share together.
 README
-# Explicit prefix override also makes launching from arbitrary working
-# directories reliable. start detaches the console from the editor.
-printf '%s\r\n' '@echo off' 'setlocal' 'set "WAR2EDIT_PREFIX=%~dp0"' 'set "WAR2EDIT_DATA_DIR=%~dp0share\war2edit"' 'set "WAR2EDIT_LIB_DIR=%~dp0lib"' 'set "ELM_PREFIX=%~dp0"' 'set "ELM_DATA_DIR=%~dp0share\elementary"' 'set "ELM_LIB_DIR=%~dp0lib"' 'for %%C in (ECORE ECORE_EVAS EVAS EDJE EFREET EFL ECORE_CON EINA) do set "%%C_PREFIX=%~dp0"' 'set "ELM_ENGINE=software_gdi"' 'set "PATH=%~dp0bin;%SystemRoot%\System32;%SystemRoot%"' 'start "" "%~dp0bin\war2edit.exe" %*' > "$stage/War2Edit.cmd"

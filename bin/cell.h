@@ -44,6 +44,7 @@ struct _Cell
    unsigned int start_location_human : 1;
    unsigned int selected_below : 2;
    unsigned int selected_above : 2;
+   unsigned int selected_start : 1;
 
    /* Top Left, Top Right, Bottom Left, Bottom Right */
    uint8_t tile_tl;

@@ -7,7 +7,7 @@ on:
       - 'modules/**'
       - 'tests/**'
       - 'data/**'
-      - 'scripts/package-windows.sh'
+      - 'scripts/**'
       - 'CMakeLists.txt'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
@@ -131,18 +131,19 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $portable = Join-Path $env:RUNNER_TEMP 'War2Edit Portable Test'
-          $env:PATH = "$portable\bin;$env:SystemRoot\System32;$env:SystemRoot"
-          $env:WAR2EDIT_PREFIX = $portable
-          $env:WAR2EDIT_DATA_DIR = "$portable/share/war2edit"
-          $env:WAR2EDIT_LIB_DIR = "$portable/lib"
-          $env:ELM_PREFIX = $portable
-          $env:ELM_DATA_DIR = "$portable/share/elementary"
-          $env:ELM_LIB_DIR = "$portable/lib"
-          foreach ($component in 'ECORE','ECORE_EVAS','EVAS','EDJE','EFREET','EFL','ECORE_CON','EINA') {
-            [Environment]::SetEnvironmentVariable("${component}_PREFIX", $portable, 'Process')
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $launcher = Start-Process (Join-Path $portable 'War2Edit.exe') -PassThru -WorkingDirectory $env:RUNNER_TEMP
+          if (!$launcher.WaitForExit(15000) -or $launcher.ExitCode -ne 0) {
+            if (!$launcher.HasExited) { $launcher.Kill() }
+            throw 'Portable GUI launcher failed'
           }
-          $env:ELM_ENGINE = 'software_gdi'
-          $gui = Start-Process (Join-Path $portable 'bin/war2edit.exe') -PassThru -WorkingDirectory $env:RUNNER_TEMP
+          $gui = $null
+          $expected = Join-Path $portable 'bin\war2edit.exe'
+          for ($i=0; $i -lt 40 -and !$gui; $i++) {
+            Start-Sleep -Milliseconds 250
+            $gui = Get-Process -Name war2edit -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $expected } | Select-Object -First 1
+          }
+          if (!$gui) { throw 'Launcher did not start the real editor' }
           try {
             for ($i=0; $i -lt 40; $i++) {
               Start-Sleep -Milliseconds 500
@@ -155,7 +156,7 @@ jobs:
             if (!$gui.CloseMainWindow()) { throw 'Could not send close to editor' }
             if (!$gui.WaitForExit(15000)) { throw 'Editor did not exit after close' }
             if ($gui.ExitCode -ne 0) { throw "Editor exited with code $($gui.ExitCode)" }
-            Write-Host 'PASS: normal Windows application startup and close'
+            Write-Host 'PASS: console-free portable Windows launcher, application startup and close'
           } finally {
             if (!$gui.HasExited) { $gui.Kill() }
           }
