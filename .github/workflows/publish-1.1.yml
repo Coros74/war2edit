@@ -1,0 +1,101 @@
+name: Publish tested War2Edit 1.1
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - '.github/workflows/publish-1.1.yml'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'Coros74/war2edit' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TESTED_COMMIT: '8bf7da53728e2d18a8dc90adb91a8525d9ce95c8'
+      LINUX_RUN: '48715486483'
+      WINDOWS_RUN: '48715486440'
+      LINUX_ARTIFACT: '16487847299'
+      WINDOWS_ARTIFACT: '16486953549'
+      LINUX_ARCHIVE_SHA256: '5ae5630fd2aad6c89a8088f7c376cc2fc56081c201b5fc6085dc314508701638'
+      WINDOWS_ARCHIVE_SHA256: '897cc490a46d14bd5b40e908bf402f9e92aaf39116bd1db04c2124a9219f80d1'
+      RELEASE_TAG: v1.1
+    steps:
+      - name: Verify and download the owner-tested builds
+        run: |
+          set -euo pipefail
+          for run in "$LINUX_RUN" "$WINDOWS_RUN"; do
+            test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)" = "$TESTED_COMMIT"
+            test "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          done
+          mkdir -p release linux
+          fetch_artifact() {
+            local id="$1" run="$2" digest="$3" file="$4"
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" --jq .workflow_run.id)" = "$run"
+            curl --fail --silent --show-error --location --retry 3 \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+              -o "$file"
+            printf '%s  %s\n' "$digest" "$file" | sha256sum --check
+          }
+          fetch_artifact "$LINUX_ARTIFACT" "$LINUX_RUN" "$LINUX_ARCHIVE_SHA256" linux-artifact.zip
+          fetch_artifact "$WINDOWS_ARTIFACT" "$WINDOWS_RUN" "$WINDOWS_ARCHIVE_SHA256" release/War2Edit-Windows-x64-portable.zip
+          unzip -q linux-artifact.zip -d linux
+          (cd linux && sha256sum --check SHA256SUMS)
+          cp linux/War2Edit-x86_64.AppImage release/
+          unzip -tq release/War2Edit-Windows-x64-portable.zip
+          unzip -Z1 release/War2Edit-Windows-x64-portable.zip > windows-file-list.txt
+          grep -Fx 'War2Edit.exe' windows-file-list.txt
+          grep -Fx 'bin/war2edit.exe' windows-file-list.txt
+          (cd release && sha256sum War2Edit-x86_64.AppImage War2Edit-Windows-x64-portable.zip > SHA256SUMS)
+      - name: Publish release 1.1 with the exact tested downloads
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to replace any assets."
+            exit 1
+          fi
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha 2>/dev/null); then
+            test "$tag_sha" = "$TESTED_COMMIT"
+          fi
+          cat > notes.md <<'EOF'
+          ## What's new in War2Edit 1.1
+
+          - **Windows x64:** portable native build with a console-free GUI launcher. No installer or MSYS2 installation required.
+          - **Linux:** self-contained Anylinux AppImage.
+          - Compact labeled toolbars with tooltips, consistent brush selection, and a working New Map dialog.
+          - Fixed map loading and saving, folder navigation, automatic .pud extension, coastal structures, and intermittent black map rendering.
+          - Fixed start marker deletion and removal on invalid terrain.
+          - Compact unit properties with OK, Cancel and Enter; gold and oil sliders support 2,500 to 637,500 in 2,500 increments.
+          - Move the minimap to any corner or hide it; click navigation works in each position.
+
+          ## Downloads
+
+          **Linux x86-64:** Download `War2Edit-x86_64.AppImage`, make it executable, and launch it:
+
+          ```sh
+          chmod +x War2Edit-x86_64.AppImage
+          ./War2Edit-x86_64.AppImage
+          ```
+
+          **Windows x64:** Extract the entire `War2Edit-Windows-x64-portable.zip` archive and double-click the top-level `War2Edit.exe`. Keep the included folders together.
+
+          Both packages run offline and were verified in GitHub Actions and manually tested by the repository owner. They are the exact tested downloads from the [Linux run](https://github.com/Coros74/war2edit/actions/runs/48715486483) and [Windows run](https://github.com/Coros74/war2edit/actions/runs/48715486440). SHA-256 checksums are provided.
+
+          War2Edit code is MIT licensed. As noted by the upstream project, Warcraft II artwork and game resources are property of Blizzard Entertainment.
+          EOF
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$TESTED_COMMIT" --title "War2Edit 1.1" \
+            --notes-file notes.md --draft \
+            release/War2Edit-x86_64.AppImage release/War2Edit-Windows-x64-portable.zip release/SHA256SUMS
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')" = 3
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)" = "$TESTED_COMMIT"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
