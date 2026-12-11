@@ -677,7 +677,6 @@ _mouse_move_cb(void        *data,
    int cx, cy, ox, oy;
 
    /* Disable mouse move callback actions when the menu is there */
-   if (ed->menu_in_out_cache.menu_in) return;
 
    evas_object_geometry_get(ed->bitmap.img, &ox, &oy, NULL, NULL);
    bitmap_coords_to_cells(ed, ev->cur.canvas.x - ox, ev->cur.canvas.y - oy, &cx, &cy);

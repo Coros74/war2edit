@@ -420,113 +420,9 @@ editor_error(Editor     *ed,
 }
 
 static void
-_editor_new_cb(void        *data,
-               Evas_Object *obj      EINA_UNUSED,
-               const char  *emission EINA_UNUSED,
-               const char  *source   EINA_UNUSED)
-{
-   Editor *const parent_ed = data;
-   _cmd_new(parent_ed);
-}
-
-static void
-_editor_open_cb(void        *data,
-                Evas_Object *obj      EINA_UNUSED,
-                const char  *emission EINA_UNUSED,
-                const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _cmd_open(ed);
-}
-
-static void
-_editor_save_cb(void        *data,
-                Evas_Object *obj      EINA_UNUSED,
-                const char  *emission EINA_UNUSED,
-                const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _cmd_save(ed, EINA_FALSE);
-}
-
-static void
-_editor_save_as_cb(void        *data,
-                   Evas_Object *obj      EINA_UNUSED,
-                   const char  *emission EINA_UNUSED,
-                   const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _cmd_save(ed, EINA_TRUE);
-}
-
-static void
-_editor_undo_cb(void        *data,
-                Evas_Object *obj      EINA_UNUSED,
-                const char  *emission EINA_UNUSED,
-                const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _cmd_undo(ed);
-}
-
-static void
-_editor_redo_cb(void        *data,
-                Evas_Object *obj      EINA_UNUSED,
-                const char  *emission EINA_UNUSED,
-                const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _cmd_redo(ed);
-}
-
-static void
-_editor_properties_cb(void        *data,
-                      Evas_Object *obj      EINA_UNUSED,
-                      const char  *emission EINA_UNUSED,
-                      const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-   int w;
-
-   evas_object_show(ed->propertiesmenu);
-   evas_object_geometry_get(obj, NULL, NULL, &w, NULL);
-   elm_menu_move(ed->propertiesmenu, w / 2, 0);
-}
-
-static void
-_editor_menu_in_cb(void        *data,
-                   Evas_Object *obj      EINA_UNUSED,
-                   const char  *emission EINA_UNUSED,
-                   const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-
-   ed->menu_in_out_cache.menu_in = EINA_TRUE;
-   ed->menu_in_out_cache.visible = bitmap_cursor_visibility_get(ed);
-   ed->menu_in_out_cache.enabled = bitmap_cursor_enabled_get(ed);
-
-   bitmap_cursor_visibility_set(ed, EINA_FALSE);
-   bitmap_cursor_enabled_set(ed, EINA_FALSE);
-}
-
-static void
-_editor_menu_out_cb(void        *data,
-                    Evas_Object *obj      EINA_UNUSED,
-                    const char  *emission EINA_UNUSED,
-                    const char  *source   EINA_UNUSED)
-{
-   Editor *const ed = data;
-
-   bitmap_cursor_visibility_set(ed, ed->menu_in_out_cache.visible);
-   bitmap_cursor_enabled_set(ed, ed->menu_in_out_cache.enabled);
-   ed->menu_in_out_cache.menu_in = EINA_FALSE;
-}
-
-static void
 _editor_about_cb(void        *data,
                  Evas_Object *obj      EINA_UNUSED,
-                 const char  *emission EINA_UNUSED,
-                 const char  *source   EINA_UNUSED)
+                 void        *event EINA_UNUSED)
 {
    /*
     * This about panel is inspired from the Ephoto one.
@@ -624,40 +520,116 @@ _editor_about_cb(void        *data,
 }
 
 static void
-_show_menu(Evas_Object *obj)
+_show_menu(Evas_Object *menu, Evas_Object *button)
 {
-   int x, y;
+   int x, y, h;
+   evas_object_geometry_get(button, &x, &y, NULL, &h);
+   elm_menu_move(menu, x, y + h);
+   evas_object_show(menu);
+}
 
-   evas_object_geometry_get(obj, &x, &y, NULL, NULL);
-   elm_menu_move(obj, x, y);
-   evas_object_show(obj);
+typedef enum
+{
+   CMD_NEW, CMD_OPEN, CMD_SAVE, CMD_SAVE_AS, CMD_UNDO, CMD_REDO,
+   CMD_PROPERTIES, CMD_UNITS, CMD_PLAYERS, CMD_TERRAIN, CMD_MINIMAP,
+   CMD_UNIT_LIST, CMD_ABOUT
+} Command;
+
+static void
+_toolbar_command_cb(void *data, Evas_Object *button, void *event EINA_UNUSED)
+{
+   Editor *ed = data;
+   Command command = (Command)(intptr_t)evas_object_data_get(button, "command");
+   switch (command)
+     {
+      case CMD_NEW: _cmd_new(ed); break;
+      case CMD_OPEN: _cmd_open(ed); break;
+      case CMD_SAVE: _cmd_save(ed, EINA_FALSE); break;
+      case CMD_SAVE_AS: _cmd_save(ed, EINA_TRUE); break;
+      case CMD_UNDO: _cmd_undo(ed); break;
+      case CMD_REDO: _cmd_redo(ed); break;
+      case CMD_PROPERTIES: _show_menu(ed->propertiesmenu, button); break;
+      case CMD_UNITS: _show_menu(ed->unitsmenu, button); break;
+      case CMD_PLAYERS: _show_menu(ed->playersmenu, button); break;
+      case CMD_TERRAIN:
+        ed->toolbar_hidden = !ed->toolbar_hidden;
+        elm_layout_signal_emit(ed->lay, ed->toolbar_hidden ?
+                               "war2edit,terrain,hide" : "war2edit,terrain,show", "war2edit");
+        elm_object_text_set(button, ed->toolbar_hidden ? "Show terrain" : "Hide terrain");
+        break;
+      case CMD_MINIMAP:
+        ed->minimap_hidden = !ed->minimap_hidden;
+        elm_layout_signal_emit(ed->lay, ed->minimap_hidden ?
+                               "war2edit,minimap,collapse" : "war2edit,minimap,expand", "war2edit");
+        break;
+      case CMD_UNIT_LIST:
+        ed->unit_list_visible = !ed->unit_list_visible;
+        elm_layout_signal_emit(ed->lay, ed->unit_list_visible ?
+                               "war2edit,sidepanel,show" : "war2edit,sidepanel,hide", "war2edit");
+        break;
+      case CMD_ABOUT: _editor_about_cb(ed, button, NULL); break;
+     }
+}
+
+static Evas_Object *
+_command_button(Editor *ed, Evas_Object *row, Command command,
+                const char *name, const char *label, const char *icon,
+                const char *tooltip)
+{
+   Evas_Object *button = elm_button_add(row), *ic = elm_icon_add(button);
+   Eina_Bool loaded;
+   if (strstr(icon, ".png"))
+     {
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/images/%s", elm_app_data_dir_get(), icon);
+        loaded = elm_image_file_set(ic, path, NULL);
+     }
+   else loaded = elm_icon_standard_set(ic, icon);
+   if (loaded)
+     {
+        evas_object_size_hint_min_set(ic, 24, 24);
+        elm_image_resizable_set(ic, EINA_TRUE, EINA_TRUE);
+        elm_object_part_content_set(button, "icon", ic);
+        evas_object_show(ic);
+     }
+   else evas_object_del(ic);
+   evas_object_name_set(button, name);
+   elm_object_text_set(button, label);
+   elm_object_tooltip_text_set(button, tooltip);
+   evas_object_size_hint_min_set(button, 68, 40);
+   evas_object_size_hint_weight_set(button, 0.0, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(button, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   evas_object_data_set(button, "command", (void *)(intptr_t)command);
+   evas_object_smart_callback_add(button, "clicked", _toolbar_command_cb, ed);
+   elm_box_pack_end(row, button);
+   evas_object_show(button);
+   return button;
 }
 
 static void
-_show_units_menu_cb(void        *data,
-                    Evas_Object *obj  EINA_UNUSED,
-                    void        *info EINA_UNUSED)
+_command_toolbar_add(Editor *ed)
 {
-   Editor *const ed = data;
-   _show_menu(ed->unitsmenu);
-}
-
-static void
-_show_players_menu_cb(void        *data,
-                      Evas_Object *obj  EINA_UNUSED,
-                      void        *info EINA_UNUSED)
-{
-   Editor *const ed = data;
-   _show_menu(ed->playersmenu);
-}
-
-static void
-_tileselector_cb(void        *data,
-                 Evas_Object *obj  EINA_UNUSED,
-                 void        *info EINA_UNUSED)
-{
-   Editor *const ed = data;
-   elm_layout_signal_emit(ed->lay, "war2edit,tileselector,toggle", "war2edit");
+   Evas_Object *row = toolbar_row_add(ed, "war2edit.toolbar.commands");
+#define BUTTON(id_, name_, label_, icon_, tip_) \
+   _command_button(ed, row, id_, "war2edit.command." name_, label_, icon_, tip_)
+   toolbar_heading_add(row, "<b>File</b>");
+   BUTTON(CMD_NEW, "new", "New", "document-new", "Create a new map (Ctrl+N)");
+   BUTTON(CMD_OPEN, "open", "Open", "document-open", "Open a PUD map (Ctrl+O)");
+   BUTTON(CMD_SAVE, "save", "Save", "document-save", "Save the current map (Ctrl+S)");
+   BUTTON(CMD_SAVE_AS, "saveas", "Save As", "document-save-as", "Save a copy under a new name (Ctrl+Shift+S)");
+   toolbar_heading_add(row, "<b>Edit</b>");
+   BUTTON(CMD_UNDO, "undo", "Undo", "edit-undo", "Undo the last edit (Ctrl+Z)");
+   BUTTON(CMD_REDO, "redo", "Redo", "edit-redo", "Redo the last edit (Ctrl+Shift+Z)");
+   toolbar_heading_add(row, "<b>Map</b>");
+   BUTTON(CMD_PROPERTIES, "properties", "Properties", "document-properties", "Edit map, player, unit and starting settings");
+   ed->unitsmenu_btn = BUTTON(CMD_UNITS, "units", "Units", "units.png", "Choose a unit or building to place");
+   ed->playersmenu_btn = BUTTON(CMD_PLAYERS, "players", "Players", "players.png", "Choose the active player");
+   toolbar_heading_add(row, "<b>View</b>");
+   ed->tileselector = BUTTON(CMD_TERRAIN, "terrain", "Hide terrain", "tools.png", "Show or hide terrain and brush controls");
+   BUTTON(CMD_MINIMAP, "minimap", "Minimap", "window-new", "Show or hide the minimap");
+   BUTTON(CMD_UNIT_LIST, "unitlist", "Unit list", "view-list-compact", "Show or hide the map unit list");
+   BUTTON(CMD_ABOUT, "about", "About", "help-about", "Show War2Edit version and credits");
+#undef BUTTON
 }
 
 
@@ -705,7 +677,7 @@ editor_new(const char   *pud_file,
    elm_win_autodel_set(ed->win, EINA_TRUE);
    elm_win_focus_highlight_enabled_set(ed->win, EINA_FALSE);
    evas_object_smart_callback_add(ed->win, "delete,request", _win_del_cb, ed);
-   evas_object_resize(ed->win, 960, 600);
+   evas_object_resize(ed->win, 1200, 720);
    evas_event_callback_add(evas_object_evas_get(ed->win),
                            EVAS_CALLBACK_CANVAS_FOCUS_IN,
                            _focus_in_cb, ed);
@@ -772,65 +744,8 @@ editor_new(const char   *pud_file,
                               NULL, ELM_GENLIST_ITEM_GROUP,
                               NULL, NULL);
 
-   ed->tileselector = elm_button_add(ed->lay);
-   o = elm_icon_add(ed->tileselector);
-   snprintf(title, sizeof(title), "%s/images/tools.png", elm_app_data_dir_get());
-   elm_image_file_set(o, title, NULL);
-   elm_object_part_content_set(ed->tileselector, "icon", o);
-   evas_object_size_hint_align_set(ed->tileselector, 0.0, EVAS_HINT_FILL);
-   evas_object_smart_callback_add(ed->tileselector, "clicked", _tileselector_cb, ed);
-   elm_layout_content_set(ed->lay, "war2edit.main.tileselector", ed->tileselector);
-
+   _command_toolbar_add(ed);
    toolbar_add(ed, ed->lay);
-
-   elm_layout_content_set(ed->lay, "war2edit.toolbar.actions", ed->segs[3]);
-   elm_layout_content_set(ed->lay, "war2edit.toolbar.brushes", ed->segs[2]);
-   elm_layout_content_set(ed->lay, "war2edit.toolbar.strokes", ed->segs[1]);
-   elm_layout_content_set(ed->lay, "war2edit.toolbar.tints", ed->segs[0]);
-
-   /* Unitsmenu button */
-   ed->unitsmenu_btn = elm_button_add(ed->lay);
-   o = elm_icon_add(ed->unitsmenu_btn);
-   snprintf(title, sizeof(title), "%s/images/units.png", elm_app_data_dir_get());
-   elm_image_file_set(o, title, NULL);
-   elm_object_part_content_set(ed->unitsmenu_btn, "icon", o);
-   evas_object_size_hint_align_set(ed->unitsmenu_btn, 0.0, EVAS_HINT_FILL);
-   elm_layout_content_set(ed->lay, "war2edit.main.unitsmenu", ed->unitsmenu_btn);
-   evas_object_smart_callback_add(ed->unitsmenu_btn, "clicked", _show_units_menu_cb, ed);
-
-   /* Playersmenu button */
-   ed->playersmenu_btn = elm_button_add(ed->lay);
-   o = elm_icon_add(ed->playersmenu_btn);
-   snprintf(title, sizeof(title), "%s/images/players.png", elm_app_data_dir_get());
-   elm_image_file_set(o, title, NULL);
-   elm_object_part_content_set(ed->playersmenu_btn, "icon", o);
-   evas_object_size_hint_align_set(ed->playersmenu_btn, 0.0, EVAS_HINT_FILL);
-   elm_layout_content_set(ed->lay, "war2edit.main.playersmenu", ed->playersmenu_btn);
-   evas_object_smart_callback_add(ed->playersmenu_btn, "clicked", _show_players_menu_cb, ed);
-
-   /* Menu callbacks */
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,new", "war2edit",
-                                  _editor_new_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,open", "war2edit",
-                                  _editor_open_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,save", "war2edit",
-                                  _editor_save_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,saveas", "war2edit",
-                                  _editor_save_as_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,undo", "war2edit",
-                                  _editor_undo_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,redo", "war2edit",
-                                  _editor_redo_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,properties,open", "war2edit",
-                                  _editor_properties_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,in", "war2edit",
-                                  _editor_menu_in_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,menu,out", "war2edit",
-                                  _editor_menu_out_cb, ed);
-   elm_layout_signal_callback_add(ed->lay, "war2edit,about,open", "war2edit",
-                                  _editor_about_cb, ed);
-
-   elm_layout_signal_emit(ed->lay, "war2edit,menu,show", "war2edit");
 
    /* Show window */
    evas_object_show(ed->win);

@@ -22,8 +22,10 @@
 
 #include "war2edit.h"
 
-#define TB_ICON_WIDTH      50
-#define TB_ICON_HEIGHT     50
+#define TB_ICON_SIZE       32
+#define TB_ITEM_WIDTH      108
+#define TB_OPTIONS_WIDTH    86
+#define TB_ICON_HEIGHT      46
 
 typedef enum
 {
@@ -113,6 +115,7 @@ _seg_changed_cb(void        *data,
    Elm_Object_Item *eoi;
 
    eoi = elm_segment_control_item_selected_get(obj);
+   if (!eoi) return;
    sel = *((uint16_t *)elm_object_item_data_get(eoi));
 
    editor_tb_sel_set(ed, sel);
@@ -157,16 +160,6 @@ _seg_changed_cb(void        *data,
    menu_unit_selection_reset(ed);
 }
 
-static void
-_seg_action_changed_cb(void        *data,
-                       Evas_Object *obj,
-                       void        *info)
-{
-   Editor *const ed = data;
-   _seg_changed_cb(ed, obj, info);
-}
-
-
 /*============================================================================*
  *                                 Private API                                *
  *============================================================================*/
@@ -179,8 +172,8 @@ _segment_add(const Editor  *ed,
    Evas_Object *o;
 
    o = elm_segment_control_add(parent);
-   evas_object_size_hint_weight_set(o, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(o, 0.0, EVAS_HINT_FILL);
+   evas_object_size_hint_weight_set(o, 0.0, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(o, EVAS_HINT_FILL, EVAS_HINT_FILL);
    evas_object_smart_callback_add(o, "changed", cb, ed);
    evas_object_show(o);
 
@@ -190,6 +183,8 @@ _segment_add(const Editor  *ed,
 static Elm_Object_Item *
 _segment_item_add(Evas_Object  *seg,
                   const char   *img,
+                  const char   *label,
+                  const char   *tooltip,
                   unsigned int  val)
 {
    Elm_Object_Item *eoi;
@@ -197,12 +192,15 @@ _segment_item_add(Evas_Object  *seg,
 
    ic = elm_icon_add(seg);
    elm_image_file_set(ic, img, NULL);
-   evas_object_size_hint_weight_set(ic, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
-   evas_object_size_hint_align_set(ic, 0.0, EVAS_HINT_FILL);
+   evas_object_size_hint_weight_set(ic, 0.0, 0.0);
+   evas_object_size_hint_align_set(ic, 0.5, 0.5);
+   evas_object_size_hint_min_set(ic, TB_ICON_SIZE, TB_ICON_SIZE);
+   elm_image_resizable_set(ic, EINA_TRUE, EINA_TRUE);
    evas_object_size_hint_aspect_set(ic, EVAS_ASPECT_CONTROL_BOTH, 1, 1);
    evas_object_show(ic);
 
-   eoi = elm_segment_control_item_add(seg, ic, NULL);
+   eoi = elm_segment_control_item_add(seg, ic, label);
+   elm_object_item_tooltip_text_set(eoi, tooltip);
    elm_object_item_data_set(eoi, (void *)(&(_selections[val])));
 
    return eoi;
@@ -210,75 +208,114 @@ _segment_item_add(Evas_Object  *seg,
 
 static void
 _segment_size_autoset(Evas_Object  *seg,
-                      unsigned int  count)
+                      unsigned int  count,
+                      unsigned int  width)
 {
-   const unsigned int w = count * TB_ICON_WIDTH;
-
-   evas_object_size_hint_min_set(seg, w, TB_ICON_HEIGHT);
-   evas_object_size_hint_max_set(seg, w, TB_ICON_HEIGHT);
+   evas_object_size_hint_min_set(seg, count * width, TB_ICON_HEIGHT);
 }
 
 /*============================================================================*
  *                                 Public API                                 *
  *============================================================================*/
 
+/* Native, horizontally scrollable rows prevent clipping on smaller displays. */
+Evas_Object *
+toolbar_row_add(Editor *ed, const char *part)
+{
+   Evas_Object *scroll = elm_scroller_add(ed->lay);
+   Evas_Object *row = elm_box_add(scroll);
+   elm_scroller_policy_set(scroll, ELM_SCROLLER_POLICY_AUTO,
+                          ELM_SCROLLER_POLICY_OFF);
+   elm_scroller_bounce_set(scroll, EINA_FALSE, EINA_FALSE);
+   elm_scroller_content_min_limit(scroll, EINA_FALSE, EINA_TRUE);
+   evas_object_size_hint_weight_set(scroll, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(scroll, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   elm_box_horizontal_set(row, EINA_TRUE);
+   elm_box_padding_set(row, 4, 0);
+   elm_box_align_set(row, 0.0, 0.5);
+   evas_object_size_hint_weight_set(row, EVAS_HINT_EXPAND, EVAS_HINT_EXPAND);
+   evas_object_size_hint_align_set(row, EVAS_HINT_FILL, EVAS_HINT_FILL);
+   elm_object_content_set(scroll, row);
+   evas_object_show(row);
+   elm_layout_content_set(ed->lay, part, scroll);
+   evas_object_show(scroll);
+   return row;
+}
+
+void
+toolbar_heading_add(Evas_Object *row, const char *label)
+{
+   Evas_Object *o = elm_label_add(row);
+   elm_object_text_set(o, label);
+   evas_object_size_hint_align_set(o, 0.5, 0.5);
+   elm_box_pack_end(row, o);
+   evas_object_show(o);
+}
+
 Eina_Bool
 toolbar_add(Editor      *ed,
-            Evas_Object *parent)
+            Evas_Object *parent EINA_UNUSED)
 {
    Elm_Object_Item *eoi;
    unsigned int i;
    char path[PATH_MAX];
+   Evas_Object *actions = toolbar_row_add(ed, "war2edit.toolbar.actions");
+   Evas_Object *options = toolbar_row_add(ed, "war2edit.toolbar.options");
 
-#define SEG_ADD(cb) \
-   _segment_add(ed, parent, cb)
-
-#define SEG_IT_ADD(seg_, icon_, value_) \
+#define SEG_IT_ADD(seg_, file_, label_, tip_, value_) \
    do { \
-      snprintf(path, sizeof(path), "%s/images/%s", \
-               elm_app_data_dir_get(), icon_); \
-      _segment_item_add(seg_, path, value_); \
+      snprintf(path, sizeof(path), "%s/images/%s", elm_app_data_dir_get(), file_); \
+      _segment_item_add(seg_, path, label_, tip_, value_); \
    } while (0)
+#define GROUP(index_, row_) \
+   do { \
+      ed->segs[index_] = _segment_add(ed, row_, _seg_changed_cb); \
+      elm_box_pack_end(row_, ed->segs[index_]); \
+   } while (0)
+#define SIZE(index_, count_, width_) \
+   _segment_size_autoset(ed->segs[index_], count_, width_)
 
-   /* Tint segment */
-   ed->segs[SEG_TINT] = SEG_ADD(_seg_changed_cb);
-   SEG_IT_ADD(ed->segs[SEG_TINT], "light.png", TL);
-   SEG_IT_ADD(ed->segs[SEG_TINT], "dark.png", TD);
-   _segment_size_autoset(ed->segs[SEG_TINT], 2);
+   toolbar_heading_add(actions, "<b>Terrain</b>");
+   GROUP(SEG_ACTION, actions);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "selection.png", "Select", "Select and move map units", AS);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "water.png", "Water", "Paint water and coastlines", AW);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "ground.png", "Dirt", "Paint bare ground", AN);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "grass.png", "Grass", "Paint grass terrain", AC);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "trees.png", "Trees", "Place trees and forests", AT);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "rocks.png", "Rocks", "Place rock terrain", AR);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "human_walls.png", "Human wall", "Build human walls", AH);
+   SEG_IT_ADD(ed->segs[SEG_ACTION], "orc_walls.png", "Orc wall", "Build orc walls", AO);
+   SIZE(SEG_ACTION, 8, TB_ITEM_WIDTH + 8);
 
-   /* Spread segmen,t */
-   ed->segs[SEG_SPREAD] = SEG_ADD(_seg_changed_cb);
-   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_squared.png", SN);
-   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_circular.png", SC);
-   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", SS);
-   _segment_size_autoset(ed->segs[SEG_SPREAD], 3);
+   toolbar_heading_add(options, "<b>Size</b>");
+   GROUP(SEG_RADIUS, options);
+   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_small.png", "Small", "Use a small brush", RS);
+   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_medium.png", "Medium", "Use a medium brush", RM);
+   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_big.png", "Large", "Use a large brush", RB);
+   SIZE(SEG_RADIUS, 3, TB_OPTIONS_WIDTH + 10);
 
-   /* Radius segment */
-   ed->segs[SEG_RADIUS] = SEG_ADD(_seg_changed_cb);
-   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_small.png", RS);
-   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_medium.png", RM);
-   SEG_IT_ADD(ed->segs[SEG_RADIUS], "brush_big.png", RB);
-   _segment_size_autoset(ed->segs[SEG_RADIUS], 3);
+   toolbar_heading_add(options, "<b>Shape</b>");
+   GROUP(SEG_SPREAD, options);
+   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_squared.png", "Square", "Paint with a square brush", SN);
+   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_circular.png", "Circle", "Paint with a circular brush", SC);
+   SEG_IT_ADD(ed->segs[SEG_SPREAD], "sel_sparkle.png", "Special", "Use the special terrain spread", SS);
+   SIZE(SEG_SPREAD, 3, TB_OPTIONS_WIDTH + 10);
 
-   /* Action segment */
-   ed->segs[SEG_ACTION] = SEG_ADD(_seg_action_changed_cb);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "selection.png", AS);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "water.png", AW);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "ground.png", AN);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "grass.png", AC);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "trees.png", AT);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "rocks.png", AR);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "human_walls.png", AH);
-   SEG_IT_ADD(ed->segs[SEG_ACTION], "orc_walls.png", AO);
-   _segment_size_autoset(ed->segs[SEG_ACTION], 8);
+   toolbar_heading_add(options, "<b>Tint</b>");
+   GROUP(SEG_TINT, options);
+   SEG_IT_ADD(ed->segs[SEG_TINT], "light.png", "Light", "Paint the light variation of the selected terrain", TL);
+   SEG_IT_ADD(ed->segs[SEG_TINT], "dark.png", "Dark", "Paint the dark variation of the selected terrain", TD);
+   SIZE(SEG_TINT, 2, TB_OPTIONS_WIDTH + 10);
 
-   /* Always select the first item */
+#undef SEG_IT_ADD
+#undef GROUP
+#undef SIZE
+   /* Always select the first item. */
    for (i = 0; i < EINA_C_ARRAY_LENGTH(ed->segs); i++)
      {
         eoi = elm_segment_control_item_get(ed->segs[i], 0);
         elm_segment_control_item_selected_set(eoi, EINA_TRUE);
      }
-
    return EINA_TRUE;
 }
 
@@ -288,7 +325,7 @@ toolbar_actions_segment_unselect(Editor *ed)
    Elm_Object_Item *eoi;
 
    eoi = elm_segment_control_item_selected_get(ed->segs[SEG_ACTION]);
-   elm_segment_control_item_selected_set(eoi, EINA_FALSE);
+   if (eoi) elm_segment_control_item_selected_set(eoi, EINA_FALSE);
 }
 
 void

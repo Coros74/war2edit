@@ -46,6 +46,107 @@ corner_tiles_rendered(Editor *ed)
    return EINA_TRUE;
 }
 
+/* Verify the live widget layout and commands, not only their presence. */
+static void
+toolbar_pump(void)
+{
+   for (int i = 0; i < 20; ++i)
+     {
+        ecore_main_loop_iterate_may_block(EINA_FALSE);
+        usleep(10000);
+     }
+}
+
+static int
+toolbar_regression(Editor *ed)
+{
+   static const char *const command_names[] = {
+      "new", "open", "save", "saveas", "undo", "redo", "properties",
+      "units", "players", "terrain", "minimap", "unitlist", "about"
+   };
+   static const int counts[] = {2, 3, 3, 8};
+   Evas *canvas = evas_object_evas_get(ed->win);
+   int map_y, map_h, x, y, w, h;
+   toolbar_pump();
+   evas_object_geometry_get(ed->scroller, &x, &map_y, &w, &map_h);
+   REQUIRE(map_y >= 160 && map_h > 100);
+   for (unsigned int i = 0; i < EINA_C_ARRAY_LENGTH(command_names); ++i)
+     {
+        char name[80];
+        snprintf(name, sizeof(name), "war2edit.command.%s", command_names[i]);
+        Evas_Object *button = evas_object_name_find(canvas, name);
+        REQUIRE(button && elm_object_text_get(button) && *elm_object_text_get(button));
+        evas_object_geometry_get(button, NULL, &y, &w, &h);
+        REQUIRE(w >= 60 && h >= 35 && y >= 0 && y + h <= map_y);
+     }
+   for (int group = 0; group < 4; ++group)
+     {
+        Evas_Object *seg = ed->segs[group];
+        REQUIRE(elm_segment_control_item_count_get(seg) == counts[group]);
+        evas_object_geometry_get(seg, &x, &y, &w, &h);
+        REQUIRE(w >= counts[group] * 75 && h >= 36 && y >= 0 && y + h <= map_y);
+        for (int i = 0; i < counts[group]; ++i)
+          {
+             const char *label = elm_segment_control_item_label_get(seg, i);
+             REQUIRE(label && *label && elm_segment_control_item_icon_get(seg, i));
+          }
+     }
+   /* Open the real file-picker through the new command button. */
+   Evas_Object *open = evas_object_name_find(canvas, "war2edit.command.open");
+   evas_object_smart_callback_call(open, "clicked", NULL);
+   REQUIRE(ed->fs != NULL);
+   editor_file_selector_close(ed);
+
+   /* Terrain actions retain their original selection and disabled states. */
+   toolbar_actions_selected_set(ed, 1, EINA_TRUE);
+   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
+   REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_WATER);
+   REQUIRE(elm_object_item_disabled_get(elm_segment_control_item_get(ed->segs[1], 2)));
+   toolbar_actions_selected_set(ed, 6, EINA_TRUE);
+   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
+   REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_HUMAN_WALLS);
+   REQUIRE(elm_object_disabled_get(ed->segs[2]));
+   toolbar_actions_selected_set(ed, 0, EINA_TRUE);
+   evas_object_smart_callback_call(ed->segs[3], "changed", NULL);
+   REQUIRE(editor_sel_action_get(ed) == EDITOR_SEL_ACTION_SELECTION);
+
+   /* The toolbar must reserve map space and collapse without shifting cursor
+    * coordinates relative to the visible map. */
+   Evas_Object *terrain = evas_object_name_find(canvas, "war2edit.command.terrain");
+   evas_object_smart_callback_call(terrain, "clicked", NULL);
+   toolbar_pump();
+   evas_object_geometry_get(ed->scroller, NULL, &y, NULL, &h);
+   REQUIRE(ed->toolbar_hidden && y < map_y - 80 && h > map_h);
+   evas_object_smart_callback_call(terrain, "clicked", NULL);
+   toolbar_pump();
+   evas_object_geometry_get(ed->scroller, &x, &y, NULL, NULL);
+   REQUIRE(!ed->toolbar_hidden && y == map_y);
+   bitmap_cursor_move(ed, 2, 3);
+   edje_object_message_signal_process(ed->edje);
+   edje_object_part_geometry_get(ed->edje, "cursor", &w, &h, NULL, NULL);
+   int layout_x, layout_y, scroll_x, scroll_y;
+   evas_object_geometry_get(ed->lay, &layout_x, &layout_y, NULL, NULL);
+   elm_scroller_region_get(ed->scroller, &scroll_x, &scroll_y, NULL, NULL);
+   REQUIRE(w + layout_x == x + 64 - scroll_x && h + layout_y == y + 96 - scroll_y);
+
+   Evas_Object *minimap = evas_object_name_find(canvas, "war2edit.command.minimap");
+   evas_object_smart_callback_call(minimap, "clicked", NULL);
+   toolbar_pump();
+   REQUIRE(ed->minimap_hidden && !evas_object_visible_get(ed->minimap.rect));
+   evas_object_smart_callback_call(minimap, "clicked", NULL);
+   toolbar_pump();
+   REQUIRE(!ed->minimap_hidden && evas_object_visible_get(ed->minimap.rect));
+   Evas_Object *list = evas_object_name_find(canvas, "war2edit.command.unitlist");
+   evas_object_smart_callback_call(list, "clicked", NULL);
+   toolbar_pump();
+   REQUIRE(ed->unit_list_visible);
+   evas_object_smart_callback_call(list, "clicked", NULL);
+   toolbar_pump();
+   REQUIRE(!ed->unit_list_visible);
+   fprintf(stderr, "PASS: labeled toolbar geometry, commands, brush states, view toggles, and cursor alignment\n");
+   return EXIT_SUCCESS;
+}
+
 int
 editor_regression_run(const char *dir)
 {
@@ -139,6 +240,7 @@ editor_regression_run(const char *dir)
    REQUIRE(ed->filename && !strcmp(ed->filename, output));
    reopened = editor_new(output, 0);
    REQUIRE(reopened && reopened->pud->units_count == expected + 1);
+   REQUIRE(toolbar_regression(reopened) == EXIT_SUCCESS);
    REQUIRE(corner_tiles_rendered(reopened));
    REQUIRE(reopened->cells[18][4].unit_below == PUD_UNIT_HUMAN_SHIPYARD);
    for (i = 0; i < n; ++i)

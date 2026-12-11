@@ -94,16 +94,13 @@ struct _Editor
 
    /* === Toolbar === */
    Evas_Object  *segs[4];
+   Eina_Bool toolbar_hidden, minimap_hidden, unit_list_visible;
    Editor_Sel    tb_sel;
    Pud_Unit      sel_unit;
    Pud_Player    sel_player;
 
    Bitmap  bitmap;
-   struct {
-      Eina_Bool menu_in;
-      Eina_Bool visible;
-      Eina_Bool enabled;
-   } menu_in_out_cache;
+
 
    struct {
       unsigned char **data;

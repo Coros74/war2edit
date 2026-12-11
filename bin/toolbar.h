@@ -23,6 +23,8 @@
 #ifndef _TOOLBAR_H_
 #define _TOOLBAR_H_
 
+Evas_Object *toolbar_row_add(Editor *ed, const char *part);
+void toolbar_heading_add(Evas_Object *row, const char *label);
 Eina_Bool toolbar_add(Editor *ed, Evas_Object *box);
 void toolbar_actions_segment_unselect(Editor *ed);
 void toolbar_actions_selected_set(Editor *ed, int index, Eina_Bool selected);
