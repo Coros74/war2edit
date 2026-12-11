@@ -188,9 +188,8 @@ static Elm_Object_Item *
 _segment_item_add(Evas_Object *bar, const char *img, const char *label,
                   const char *tooltip, unsigned int val)
 {
-   Elm_Object_Item *item = elm_toolbar_item_append(bar, NULL, label,
+   Elm_Object_Item *item = elm_toolbar_item_append(bar, img, label,
                                                   _seg_changed_cb, &_selections[val]);
-   elm_toolbar_item_icon_file_set(item, img, NULL);
    elm_object_item_tooltip_text_set(item, tooltip);
    return item;
 }

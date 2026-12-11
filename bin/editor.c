@@ -587,15 +587,15 @@ _command_button(Evas_Object *bar, Command command,
                 const char *name, const char *label, const char *icon,
                 const char *tooltip)
 {
-   Eina_Bool file_icon = strstr(icon, ".png") != NULL;
-   Elm_Object_Item *item = elm_toolbar_item_append(bar, file_icon ? NULL : icon,
-                              label, _toolbar_command_cb, (void *)(intptr_t)command);
-   if (file_icon)
+   char path[PATH_MAX];
+   const char *icon_path = icon;
+   if (strstr(icon, ".png"))
      {
-        char path[PATH_MAX];
         snprintf(path, sizeof(path), "%s/images/%s", elm_app_data_dir_get(), icon);
-        elm_toolbar_item_icon_file_set(item, path, NULL);
+        icon_path = path;
      }
+   Elm_Object_Item *item = elm_toolbar_item_append(bar, icon_path, label,
+                              _toolbar_command_cb, (void *)(intptr_t)command);
    elm_object_item_tooltip_text_set(item, tooltip);
    Evas_Object *view = elm_toolbar_item_object_get(item);
    evas_object_name_set(view, name);

@@ -80,7 +80,7 @@ toolbar_regression(Editor *ed)
    fprintf(stderr, "Toolbar map part geometry %d,%d %dx%d\n", x,y,w,h);
    edje_object_part_geometry_get(ed->edje, "war2edit.toolbar.commands", &x,&y,&w,&h);
    fprintf(stderr, "Toolbar commands part geometry %d,%d %dx%d\n", x,y,w,h);
-   REQUIRE(map_y >= 116 && map_y <= 124 && map_h > 100);
+   REQUIRE(map_y >= 126 && map_y <= 134 && map_h > 100);
    for (unsigned int i = 0; i < EINA_C_ARRAY_LENGTH(command_names); ++i)
      {
         char name[80];
@@ -107,7 +107,12 @@ toolbar_regression(Editor *ed)
           {
              Elm_Object_Item *item = toolbar_item_at(seg, i);
              const char *label = elm_object_item_text_get(item);
-             REQUIRE(label && *label && elm_toolbar_item_icon_object_get(item));
+             Evas_Object *icon = elm_toolbar_item_icon_object_get(item);
+             REQUIRE(label && *label && icon);
+             int icon_w, icon_h;
+             evas_object_geometry_get(icon, NULL, NULL, &icon_w, &icon_h);
+             fprintf(stderr, "Toolbar %s icon %dx%d\n", label, icon_w, icon_h);
+             REQUIRE(icon_w > 0 && icon_h > 0);
           }
      }
    /* Open the real file-picker through the new command button. */
