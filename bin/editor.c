@@ -647,12 +647,6 @@ _editor_layout_resize_cb(void *data, Evas *evas EINA_UNUSED,
      {
         evas_object_move(ed->lay, 0, 0);
         evas_object_resize(ed->lay, w, h);
-        if (ed->inwin)
-          {
-             evas_object_move(ed->inwin, 0, 0);
-             evas_object_resize(ed->inwin, w, h);
-             evas_object_raise(ed->inwin);
-          }
      }
 }
 
@@ -1476,34 +1470,51 @@ _inwin_close_cb(void        *data,
    editor_inwin_dismiss(ed);
 }
 
+/* Use a real transient dialog instead of an in-canvas overlay. The old
+ * legacy inwin relies on the window resize box and focus manager that caused
+ * the editor layout and initial dialog to disappear on some EFL versions. */
 static void
-inwin_activate(Editor *ed)
+_dialog_resize_cb(void *data EINA_UNUSED, Evas *evas EINA_UNUSED,
+                  Evas_Object *window, void *event EINA_UNUSED)
 {
    int w, h;
-   bitmap_cursor_visibility_set(ed, EINA_FALSE);
-   evas_object_geometry_get(ed->win, NULL, NULL, &w, &h);
-   evas_object_move(ed->inwin, 0, 0);
-   evas_object_resize(ed->inwin, w, h);
-   evas_object_layer_set(ed->inwin, 100);
-   elm_win_inwin_activate(ed->inwin);
-   evas_object_show(ed->inwin);
-   evas_object_raise(ed->inwin);
-   evas_smart_objects_calculate(evas_object_evas_get(ed->win));
+   Evas_Object *root = evas_object_data_get(window, "dialog_root");
+   Evas_Object *bg = evas_object_data_get(window, "dialog_bg");
+   evas_object_geometry_get(window, NULL, NULL, &w, &h);
+   if (w > 0 && h > 0)
+     {
+        if (bg) { evas_object_move(bg, 0, 0); evas_object_resize(bg, w, h); }
+        if (root) { evas_object_move(root, 0, 0); evas_object_resize(root, w, h); }
+     }
 }
 
+static void
+_dialog_close_cb(void *data, Evas_Object *window EINA_UNUSED,
+                 void *event EINA_UNUSED)
+{
+   Editor *ed = data;
+   if (ed->mainconfig) editor_free(ed);
+   else editor_inwin_dismiss(ed);
+}
 
 Evas_Object *
 editor_inwin_add(Editor *ed)
 {
-   ed->inwin = elm_win_inwin_add(ed->win);
-   if (EINA_UNLIKELY(!ed->inwin))
+   if (ed->inwin) editor_inwin_dismiss(ed);
+   ed->inwin = elm_win_add(ed->win, "war2edit-dialog", ELM_WIN_DIALOG_BASIC);
+   if (!ed->inwin)
      {
-        CRI("Failed to create Inwin");
+        CRI("Failed to create modal dialog");
         return NULL;
      }
-   /* Inwin registers itself with the legacy window resize box. The editor
-    * root is explicitly sized, so detach the modal from that box as well. */
-   elm_win_resize_object_del(ed->win, ed->inwin);
+   elm_win_title_set(ed->inwin, ed->mainconfig ? "New Map" : "War2Edit");
+   elm_win_autodel_set(ed->inwin, EINA_FALSE);
+   elm_win_modal_set(ed->inwin, EINA_TRUE);
+   evas_object_smart_callback_add(ed->inwin, "delete,request", _dialog_close_cb, ed);
+   evas_object_event_callback_add(ed->inwin, EVAS_CALLBACK_RESIZE, _dialog_resize_cb, NULL);
+   Evas_Object *bg = elm_bg_add(ed->inwin);
+   evas_object_data_set(ed->inwin, "dialog_bg", bg);
+   evas_object_show(bg);
    return ed->inwin;
 }
 
@@ -1517,8 +1528,6 @@ editor_inwin_set(Editor        *ed,
                  Evas_Smart_Cb  cancel_smart_cb)
 {
    Evas_Object *vbox, *hbox, *o;
-
-   elm_object_style_set(ed->inwin, style);
 
    /* Super box: holds everything */
    vbox = elm_box_add(ed->inwin);
@@ -1561,15 +1570,32 @@ editor_inwin_set(Editor        *ed,
         evas_object_show(o);
      }
 
-   elm_win_inwin_content_set(ed->inwin, vbox);
-   inwin_activate(ed);
+   evas_object_data_set(ed->inwin, "dialog_root", vbox);
+   evas_object_raise(vbox);
+   bitmap_cursor_visibility_set(ed, EINA_FALSE);
+   int w = !strcmp(style, "minimal") ? 640 : 900;
+   int h = !strcmp(style, "minimal") ? 520 : 640;
+   evas_smart_objects_calculate(evas_object_evas_get(ed->inwin));
+   Evas_Coord min_w, min_h;
+   evas_object_size_hint_min_get(vbox, &min_w, &min_h);
+   if (min_w > w) w = min_w;
+   if (min_h > h) h = min_h;
+   evas_object_resize(ed->inwin, w, h);
+   _dialog_resize_cb(NULL, NULL, ed->inwin, NULL);
+   evas_object_show(ed->inwin);
+   evas_object_resize(ed->inwin, w, h);
+   _dialog_resize_cb(NULL, NULL, ed->inwin, NULL);
+   elm_win_center(ed->inwin, EINA_TRUE, EINA_TRUE);
+   elm_win_raise(ed->inwin);
+   evas_smart_objects_calculate(evas_object_evas_get(ed->inwin));
 }
 
 void
 editor_inwin_dismiss(Editor *ed)
 {
-   evas_object_del(ed->inwin);
+   Evas_Object *dialog = ed->inwin;
    ed->inwin = NULL;
+   if (dialog) evas_object_del(dialog);
 }
 
 void

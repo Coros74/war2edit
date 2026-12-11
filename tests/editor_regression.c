@@ -205,17 +205,17 @@ new_map_dialog_regression(Editor *ed)
 {
    fprintf(stderr, "Testing new map modal\n");
    REQUIRE(ed && ed->mainconfig && ed->inwin);
-   Evas *canvas = evas_object_evas_get(ed->win);
+   Evas *canvas = evas_object_evas_get(ed->inwin);
    Evas_Object *create = evas_object_name_find(canvas, "war2edit.newmap.create");
-   int w, h, iw, ih, x, y, bw, bh;
+   int w, h, x, y, bw, bh;
    toolbar_pump();
-   evas_object_geometry_get(ed->win, NULL, NULL, &w, &h);
-   evas_object_geometry_get(ed->inwin, NULL, NULL, &iw, &ih);
+   evas_object_geometry_get(ed->inwin, NULL, NULL, &w, &h);
    REQUIRE(create != NULL);
    evas_object_geometry_get(create, &x, &y, &bw, &bh);
-   fprintf(stderr, "New Map modal %dx%d on window %dx%d, Create button %d,%d %dx%d\n",
-           iw,ih,w,h,x,y,bw,bh);
-   REQUIRE(evas_object_visible_get(ed->inwin) && iw == w && ih == h);
+   fprintf(stderr, "New Map modal %dx%d, Create button %d,%d %dx%d\n",
+           w,h,x,y,bw,bh);
+   REQUIRE(evas_object_visible_get(ed->inwin) && elm_win_modal_get(ed->inwin) &&
+           w >= 400 && h >= 300);
    REQUIRE(evas_object_visible_get(create) && x >= 0 && y >= 0 &&
            bw >= 24 && bh >= 24 && x+bw <= w && y+bh <= h);
    /* Prove the new map dialog is not hidden behind the editor. */
